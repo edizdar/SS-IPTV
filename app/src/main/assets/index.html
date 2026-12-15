@@ -225,7 +225,7 @@
                                 return cachedInfo;
                             }
                         } catch (e) {}
-                        return { version: "1.1.0", edition: "Hybrid", hasVlc: true, localCount: 0 };
+                        return { version: "1.2.0", edition: "Hybrid", hasVlc: true, localCount: 0 };
                     }
 
                     function findDeepestContainer(needle) {
@@ -243,15 +243,18 @@
                     }
 
                     function updateQuickBarFocusStyles() {
+                        var tvBtn = document.getElementById("dizdar-btn-livetv");
                         var lBtn = document.getElementById("dizdar-btn-local");
                         var mBtn = document.getElementById("dizdar-btn-menu");
-                        if (!lBtn || !mBtn) return;
-                        var idleLocal = "background:rgba(15,23,42,0.88);color:#f8fafc;border:2px solid #38bdf8;border-radius:8px;padding:10px 16px;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,0.45);outline:none;transform:scale(1);";
-                        var idleMenu = "background:rgba(15,23,42,0.88);color:#f8fafc;border:2px solid #64748b;border-radius:8px;padding:10px 16px;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,0.45);outline:none;transform:scale(1);";
-                        var activeStyle = "background:#0284c7;color:#ffffff;border:2.5px solid #ffffff;border-radius:8px;padding:10px 16px;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 0 18px rgba(56,189,248,0.85);outline:none;transform:scale(1.05);";
+                        if (!tvBtn || !lBtn || !mBtn) return;
+                        var idleLive = "background:rgba(15,23,42,0.88);color:#f8fafc;border:2px solid #22c55e;border-radius:8px;padding:8px 13px;font-size:14px;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,0.45);outline:none;transform:scale(1);";
+                        var idleLocal = "background:rgba(15,23,42,0.88);color:#f8fafc;border:2px solid #38bdf8;border-radius:8px;padding:8px 13px;font-size:14px;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,0.45);outline:none;transform:scale(1);";
+                        var idleMenu = "background:rgba(15,23,42,0.88);color:#f8fafc;border:2px solid #64748b;border-radius:8px;padding:8px 13px;font-size:14px;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,0.45);outline:none;transform:scale(1);";
+                        var activeStyle = "background:#0284c7;color:#ffffff;border:2.5px solid #ffffff;border-radius:8px;padding:8px 13px;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 0 18px rgba(56,189,248,0.85);outline:none;transform:scale(1.05);";
 
-                        lBtn.style.cssText = (quickBarFocused && quickBarIndex === 0) ? activeStyle : idleLocal;
-                        mBtn.style.cssText = (quickBarFocused && quickBarIndex === 1) ? activeStyle : idleMenu;
+                        tvBtn.style.cssText = (quickBarFocused && quickBarIndex === 0) ? activeStyle : idleLive;
+                        lBtn.style.cssText = (quickBarFocused && quickBarIndex === 1) ? activeStyle : idleLocal;
+                        mBtn.style.cssText = (quickBarFocused && quickBarIndex === 2) ? activeStyle : idleMenu;
                     }
 
                     function ensureQuickBar(isMain, isTr, info) {
@@ -265,7 +268,19 @@
                             bar = document.createElement("div");
                             bar.id = "dizdar-quick-bar";
                             bar.style.cssText =
-                                "position:fixed;left:28px;bottom:24px;z-index:9990;display:flex;gap:12px;align-items:center;";
+                                "position:fixed;left:20px;bottom:18px;z-index:9990;display:flex;gap:8px;align-items:center;";
+
+                            var liveBtn = document.createElement("button");
+                            liveBtn.id = "dizdar-btn-livetv";
+                            liveBtn.type = "button";
+                            liveBtn.onclick = function () {
+                                quickBarFocused = false;
+                                updateQuickBarFocusStyles();
+                                if (window._ssiptv_androidTV && typeof window._ssiptv_androidTV.openLiveTv === "function") {
+                                    window._ssiptv_androidTV.openLiveTv();
+                                }
+                                cachedInfo = null;
+                            };
 
                             var localBtn = document.createElement("button");
                             localBtn.id = "dizdar-btn-local";
@@ -291,14 +306,20 @@
                                 cachedInfo = null;
                             };
 
+                            bar.appendChild(liveBtn);
                             bar.appendChild(localBtn);
                             bar.appendChild(menuBtn);
                             document.body.appendChild(bar);
                             updateQuickBarFocusStyles();
                         }
                         if (bar.style.display !== "flex") bar.style.display = "flex";
+                        var tvBtn = document.getElementById("dizdar-btn-livetv");
                         var lBtn = document.getElementById("dizdar-btn-local");
                         var mBtn = document.getElementById("dizdar-btn-menu");
+                        if (tvBtn) {
+                            var nextLive = isTr ? "Canlı TV İzle" : "Watch Live TV";
+                            if (tvBtn.textContent !== nextLive) tvBtn.textContent = nextLive;
+                        }
                         if (lBtn) {
                             var countSuffix = info.localCount > 0 ? " (" + info.localCount + ")" : "";
                             var nextLocal = isTr
@@ -342,10 +363,17 @@
                         var kc = ev.keyCode || ev.which;
 
                         if (quickBarFocused) {
-                            if (kc === 37 || kc === 39) { // Left / Right
+                            if (kc === 37) { // Left
                                 ev.preventDefault();
                                 ev.stopImmediatePropagation();
-                                quickBarIndex = quickBarIndex === 0 ? 1 : 0;
+                                quickBarIndex = (quickBarIndex + 2) % 3;
+                                updateQuickBarFocusStyles();
+                                return;
+                            }
+                            if (kc === 39) { // Right
+                                ev.preventDefault();
+                                ev.stopImmediatePropagation();
+                                quickBarIndex = (quickBarIndex + 1) % 3;
                                 updateQuickBarFocusStyles();
                                 return;
                             }
@@ -353,7 +381,8 @@
                                 ev.preventDefault();
                                 ev.stopImmediatePropagation();
                                 suppressNextKeyUp = true;
-                                var targetBtn = document.getElementById(quickBarIndex === 0 ? "dizdar-btn-local" : "dizdar-btn-menu");
+                                var btnIds = ["dizdar-btn-livetv", "dizdar-btn-local", "dizdar-btn-menu"];
+                                var targetBtn = document.getElementById(btnIds[quickBarIndex] || "dizdar-btn-livetv");
                                 if (targetBtn) targetBtn.click();
                                 return;
                             }

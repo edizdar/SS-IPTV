@@ -63,6 +63,7 @@ class ApplicationBridge private constructor() {
     private var activityRef: WeakReference<Activity>? = null
     private var webViewRef: WeakReference<WebView>? = null
     private var deviceInfo: DeviceInfoProvider? = null
+    private var onOpenLiveTv: (() -> Unit)? = null
     private var onOpenLocalPlaylist: (() -> Unit)? = null
     private var onOpenAppMenu: (() -> Unit)? = null
     private var appVersionInfoProvider: (() -> String)? = null
@@ -80,6 +81,7 @@ class ApplicationBridge private constructor() {
         textureView: TextureView,
         subtitleView: SubtitleView,
         videoHolder: FrameLayout,
+        onOpenLiveTv: (() -> Unit)? = null,
         onOpenLocalPlaylist: (() -> Unit)? = null,
         onOpenAppMenu: (() -> Unit)? = null,
         appVersionInfoProvider: (() -> String)? = null,
@@ -87,6 +89,7 @@ class ApplicationBridge private constructor() {
     ) {
         activityRef = WeakReference(activity)
         webViewRef = WeakReference(webView)
+        this.onOpenLiveTv = onOpenLiveTv
         this.onOpenLocalPlaylist = onOpenLocalPlaylist
         this.onOpenAppMenu = onOpenAppMenu
         this.appVersionInfoProvider = appVersionInfoProvider
@@ -230,6 +233,10 @@ class ApplicationBridge private constructor() {
         mediaController?.suspend(paused)
     }
 
+    fun openLiveTv() {
+        mainHandler.post { onOpenLiveTv?.invoke() }
+    }
+
     fun openLocalPlaylist() {
         mainHandler.post { onOpenLocalPlaylist?.invoke() }
     }
@@ -243,6 +250,7 @@ class ApplicationBridge private constructor() {
     fun destroy() {
         mediaController?.release()
         mediaController = null
+        onOpenLiveTv = null
         onOpenLocalPlaylist = null
         onOpenAppMenu = null
         appVersionInfoProvider = null

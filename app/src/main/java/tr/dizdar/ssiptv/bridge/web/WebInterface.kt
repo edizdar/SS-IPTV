@@ -158,6 +158,11 @@ class WebInterface(private val context: Context) {
     }
 
     @JavascriptInterface
+    fun openLiveTv() {
+        bridge.openLiveTv()
+    }
+
+    @JavascriptInterface
     fun openLocalPlaylist() {
         bridge.openLocalPlaylist()
     }

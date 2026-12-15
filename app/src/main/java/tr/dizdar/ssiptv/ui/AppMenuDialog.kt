@@ -41,6 +41,7 @@ object AppMenuDialog {
         context: Context,
         scope: CoroutineScope,
         playlistStore: LocalPlaylistStore,
+        onOpenLiveTv: () -> Unit = {},
         onPickLocalPlaylist: () -> Unit,
         onOpenLocalPlaylist: () -> Unit,
         onReloadUi: () -> Unit,
@@ -112,6 +113,7 @@ object AppMenuDialog {
                         context,
                         scope,
                         playlistStore,
+                        onOpenLiveTv,
                         onPickLocalPlaylist,
                         onOpenLocalPlaylist,
                         onReloadUi,
@@ -160,6 +162,7 @@ object AppMenuDialog {
                             context,
                             scope,
                             playlistStore,
+                            onOpenLiveTv,
                             onPickLocalPlaylist,
                             onOpenLocalPlaylist,
                             onReloadUi,
@@ -179,6 +182,25 @@ object AppMenuDialog {
                 setPadding(0, gap / 4, 0, gap / 2)
             })
         }
+
+        // World Live TV (Famelack)
+        root.addView(sectionLabel(context, if (isTr) "Dünya TV Kanalları" else "World Live TV", gap))
+        val liveTvBtn = styledButton(
+            context,
+            if (isTr) "Canlı TV İzle (Ülke & Kanal)" else "Watch Live TV (Country & Channel)",
+            false
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = gap / 2 }
+            setOnClickListener {
+                dialogRef?.dismiss()
+                onOpenLiveTv()
+            }
+        }
+        focusTargets["live_tv"] = liveTvBtn
+        root.addView(liveTvBtn)
 
         // Local IPTV Playlist section
         root.addView(sectionLabel(context, if (isTr) "Yerel IPTV Listesi (.m3u)" else "Local IPTV Playlist (.m3u)", gap))

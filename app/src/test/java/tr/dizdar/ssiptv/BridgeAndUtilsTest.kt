@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tr.dizdar.ssiptv.bridge.ApplicationBridge
 import tr.dizdar.ssiptv.bridge.DeviceInfoProvider
+import tr.dizdar.ssiptv.livetv.FamelackRepository
 import tr.dizdar.ssiptv.player.EngineMode
 import tr.dizdar.ssiptv.player.MediaController
 import tr.dizdar.ssiptv.player.MediaState
@@ -124,5 +125,53 @@ class BridgeAndUtilsTest {
         assertEquals("Channel 3", channels[2].name)
         assertEquals("rtsp://example.com/live", channels[2].url)
         assertTrue(M3uParser.parse("").isEmpty())
+    }
+
+    @Test
+    fun famelackParser_filtersAndPinsTurkeyFirst() {
+        val countriesJson = """
+            {
+              "DE": {"country":"Germany","hasChannels":true,"channelCount":140},
+              "AI": {"country":"Anguilla","hasChannels":false,"channelCount":0},
+              "TR": {"country":"Turkey","hasChannels":true,"channelCount":176},
+              "AZ": {"country":"Azerbaijan","hasChannels":true,"channelCount":25}
+            }
+        """.trimIndent()
+        val countries = FamelackRepository.parseCountriesJson(countriesJson)
+        assertEquals(3, countries.size)
+        assertEquals("TR", countries[0].code)
+        assertEquals("AZ", countries[1].code)
+        assertEquals("DE", countries[2].code)
+
+        val channelsJson = """
+            [
+              {
+                "nanoid": "ch1",
+                "name": "24 TV",
+                "sources": {
+                  "streams": [
+                    "https://example.com/24tv.m3u8",
+                    "https://backup.example.com/24tv.m3u8"
+                  ],
+                  "youtube": ["https://youtube.com/embed/123"]
+                },
+                "isGeoBlocked": false
+              },
+              {
+                "nanoid": "ch2",
+                "name": "YT Only",
+                "sources": {
+                  "streams": [],
+                  "youtube": ["https://youtube.com/embed/456"]
+                },
+                "isGeoBlocked": false
+              }
+            ]
+        """.trimIndent()
+        val channels = FamelackRepository.parseChannelsJson(channelsJson, "tr")
+        assertEquals(1, channels.size)
+        assertEquals("24 TV", channels[0].name)
+        assertEquals("TR", channels[0].countryCode)
+        assertEquals(2, channels[0].streamUrls.size)
     }
 }

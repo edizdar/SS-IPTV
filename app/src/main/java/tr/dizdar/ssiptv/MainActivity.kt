@@ -37,12 +37,16 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import tr.dizdar.ssiptv.bridge.ApplicationBridge
 import tr.dizdar.ssiptv.bridge.web.WebInterface
+import tr.dizdar.ssiptv.livetv.FamelackRepository
+import tr.dizdar.ssiptv.livetv.LiveTvChannel
+import tr.dizdar.ssiptv.livetv.LiveTvCountry
 import tr.dizdar.ssiptv.player.MediaState
 import tr.dizdar.ssiptv.playlist.LocalPlaylistStore
 import tr.dizdar.ssiptv.playlist.M3uChannel
 import tr.dizdar.ssiptv.tools.LocalHttpServer
 import tr.dizdar.ssiptv.ui.AppLanguage
 import tr.dizdar.ssiptv.ui.AppMenuDialog
+import tr.dizdar.ssiptv.ui.LiveTvDialog
 import tr.dizdar.ssiptv.ui.LocalFileBrowserDialog
 import tr.dizdar.ssiptv.ui.LocalPlaylistDialog
 import tr.dizdar.ssiptv.update.UpdateChecker
@@ -72,10 +76,19 @@ class MainActivity : AppCompatActivity() {
     private val bridge: ApplicationBridge
         get() = ApplicationBridge.getInstance()
 
+    private enum class NativePlayMode { NONE, LOCAL_M3U, LIVE_TV }
+
     private var httpServer: LocalHttpServer? = null
-    private var playingLocalChannel: Boolean = false
+    private var nativePlayMode: NativePlayMode = NativePlayMode.NONE
+    private val playingLocalChannel: Boolean
+        get() = nativePlayMode != NativePlayMode.NONE
+
     private var localChannels: List<M3uChannel> = emptyList()
     private var currentLocalIndex: Int = 0
+    private var liveTvCountry: LiveTvCountry? = null
+    private var liveTvChannels: List<LiveTvChannel> = emptyList()
+    private var currentLiveTvIndex: Int = 0
+    private var currentLiveStreamAttempt: Int = 0
     private var localPaused: Boolean = false
     private var localError: Boolean = false
 
@@ -124,6 +137,7 @@ class MainActivity : AppCompatActivity() {
             textureView = textureView,
             subtitleView = subtitleView,
             videoHolder = videoHolder,
+            onOpenLiveTv = { openLiveTv() },
             onOpenLocalPlaylist = {
                 if (playlistStore.hasPlaylist()) {
                     openLocalPlaylist()
@@ -148,6 +162,7 @@ class MainActivity : AppCompatActivity() {
             }
         )
         webView.loadUrl("file:///android_asset/index.html")
+        webView.requestFocus()
 
         menuFab.setOnClickListener { openAppMenu() }
         val uiModeManager = getSystemService(UI_MODE_SERVICE) as? UiModeManager
@@ -158,8 +173,9 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (playingLocalChannel) {
+                    val wasLiveTv = nativePlayMode == NativePlayMode.LIVE_TV
                     stopLocalChannel()
-                    openLocalPlaylist()
+                    if (wasLiveTv) openLiveTv() else openLocalPlaylist()
                     return
                 }
                 if (!bridge.sendBackKey()) {
@@ -176,7 +192,11 @@ class MainActivity : AppCompatActivity() {
         osdBtnPause.setOnClickListener { toggleLocalPause() }
         osdBtnList.setOnClickListener {
             osdHandler.removeCallbacks(hideOsdRunnable)
-            openLocalPlaylist()
+            if (nativePlayMode == NativePlayMode.LIVE_TV) {
+                openLiveTv()
+            } else {
+                openLocalPlaylist()
+            }
         }
         osdBtnNext.setOnClickListener { switchLocalChannel(1) }
         osdBtnClose.setOnClickListener { stopLocalChannel() }
@@ -190,6 +210,8 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        videoHolder.isFocusable = false
+        videoHolder.isFocusableInTouchMode = false
     }
 
     private fun refreshOsdLabels() {
@@ -200,7 +222,11 @@ class MainActivity : AppCompatActivity() {
         } else {
             if (isTr) "⏸ Duraklat" else "⏸ Pause"
         }
-        osdBtnList.text = if (isTr) "☰ Liste" else "☰ List"
+        osdBtnList.text = if (nativePlayMode == NativePlayMode.LIVE_TV) {
+            if (isTr) "☰ Ülke / Kanal" else "☰ Country / Ch"
+        } else {
+            if (isTr) "☰ Liste" else "☰ List"
+        }
         osdBtnNext.text = if (isTr) "Sonraki ▶" else "Next ▶"
         osdBtnClose.text = if (isTr) "✕ Kapat" else "✕ Close"
     }
@@ -243,6 +269,14 @@ class MainActivity : AppCompatActivity() {
                 if (isTr) "Duraklatıldı" else "Paused"
             }
             MediaState.STATE_ERROR -> {
+                if (nativePlayMode == NativePlayMode.LIVE_TV) {
+                    val country = liveTvCountry
+                    val ch = liveTvChannels.getOrNull(currentLiveTvIndex)
+                    if (country != null && ch != null && currentLiveStreamAttempt + 1 < ch.streamUrls.size) {
+                        playLiveTvChannel(country, liveTvChannels, currentLiveTvIndex, currentLiveStreamAttempt + 1)
+                        return
+                    }
+                }
                 localError = true
                 showLocalOsd(focusNext = true)
                 if (isTr) "Yayın hatası — Sonraki kanala geçin" else "Stream error — Try next channel"
@@ -314,6 +348,7 @@ class MainActivity : AppCompatActivity() {
             context = this,
             scope = lifecycleScope,
             playlistStore = playlistStore,
+            onOpenLiveTv = { openLiveTv() },
             onPickLocalPlaylist = { launchLocalPlaylistPicker() },
             onOpenLocalPlaylist = { openLocalPlaylist() },
             onReloadUi = {
@@ -347,13 +382,59 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun openLiveTv() {
+        val initialCode = liveTvCountry?.code ?: FamelackRepository.getLastCountryCode(this)
+        LiveTvDialog.show(
+            context = this,
+            scope = lifecycleScope,
+            initialCountryCode = initialCode,
+            selectedChannelIndex = currentLiveTvIndex,
+            onPlayChannel = { country, channels, index ->
+                playLiveTvChannel(country, channels, index, streamAttempt = 0)
+            }
+        )
+    }
+
+    private fun playLiveTvChannel(
+        country: LiveTvCountry,
+        channels: List<LiveTvChannel>,
+        index: Int,
+        streamAttempt: Int = 0
+    ) {
+        if (channels.isEmpty()) return
+        val safeIdx = index.coerceIn(0, channels.lastIndex)
+        val channel = channels[safeIdx]
+        val url = channel.streamUrls.getOrNull(streamAttempt) ?: return
+
+        liveTvCountry = country
+        liveTvChannels = channels
+        currentLiveTvIndex = safeIdx
+        currentLiveStreamAttempt = streamAttempt
+        nativePlayMode = NativePlayMode.LIVE_TV
+        localPaused = false
+        localError = false
+
+        webView.visibility = View.GONE
+        bridge.mediaController?.setSurfaceSize(0, 0, 0, 0)
+        val localOpts = JSONObject().apply {
+            put("playerSettings", JSONObject().put("target", "texture"))
+        }
+        bridge.mediaController?.play(url, localOpts)
+
+        osdChannelTitle.text = "${safeIdx + 1}/${channels.size} • ${channel.name}"
+        val sourceSuffix = if (streamAttempt > 0) " (${streamAttempt + 1}/${channel.streamUrls.size})" else ""
+        osdChannelGroup.text = "${country.code} • ${country.name}$sourceSuffix"
+        osdPlayerState.text = if (AppLanguage.current(this) == AppLanguage.TR) "Bağlanıyor..." else "Connecting..."
+        showLocalOsd(focusNext = true)
+    }
+
     private fun playLocalChannel(channels: List<M3uChannel>, index: Int) {
         if (channels.isEmpty()) return
         val safeIdx = index.coerceIn(0, channels.lastIndex)
         val channel = channels[safeIdx]
         localChannels = channels
         currentLocalIndex = safeIdx
-        playingLocalChannel = true
+        nativePlayMode = NativePlayMode.LOCAL_M3U
         localPaused = false
         localError = false
 
@@ -371,6 +452,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun switchLocalChannel(delta: Int) {
+        if (nativePlayMode == NativePlayMode.LIVE_TV) {
+            val country = liveTvCountry ?: return
+            if (liveTvChannels.isEmpty()) return
+            val size = liveTvChannels.size
+            val nextIdx = ((currentLiveTvIndex + delta) % size + size) % size
+            playLiveTvChannel(country, liveTvChannels, nextIdx, streamAttempt = 0)
+            return
+        }
         if (localChannels.isEmpty()) return
         val size = localChannels.size
         val nextIdx = ((currentLocalIndex + delta) % size + size) % size
@@ -391,7 +480,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopLocalChannel() {
         osdHandler.removeCallbacks(hideOsdRunnable)
-        playingLocalChannel = false
+        nativePlayMode = NativePlayMode.NONE
         localPaused = false
         localError = false
         localOsd.visibility = View.GONE
@@ -504,6 +593,9 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         hideSystemUI()
         bridge.suspend(false)
+        if (!playingLocalChannel) {
+            webView.requestFocus()
+        }
     }
 
     override fun onPause() {
@@ -520,6 +612,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         osdHandler.removeCallbacks(hideOsdRunnable)
         AppMenuDialog.dismissIfShowing()
+        LiveTvDialog.dismissIfShowing()
         LocalPlaylistDialog.dismissIfShowing()
         LocalFileBrowserDialog.dismissIfShowing()
         httpServer?.stop()
