@@ -46,9 +46,11 @@ import tr.dizdar.ssiptv.playlist.M3uChannel
 import tr.dizdar.ssiptv.tools.LocalHttpServer
 import tr.dizdar.ssiptv.ui.AppLanguage
 import tr.dizdar.ssiptv.ui.AppMenuDialog
+import tr.dizdar.ssiptv.ui.EdAppsDialog
 import tr.dizdar.ssiptv.ui.LiveTvDialog
 import tr.dizdar.ssiptv.ui.LocalFileBrowserDialog
 import tr.dizdar.ssiptv.ui.LocalPlaylistDialog
+import tr.dizdar.ssiptv.ui.UpdateDialog
 import tr.dizdar.ssiptv.update.UpdateChecker
 import tr.dizdar.ssiptv.update.UpdateResult
 
@@ -146,6 +148,8 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             onOpenAppMenu = { openAppMenu() },
+            onOpenUpdateDialog = { UpdateDialog.show(this, lifecycleScope) },
+            onOpenEdApps = { EdAppsDialog.show(this, lifecycleScope) },
             appVersionInfoProvider = {
                 JSONObject().apply {
                     put("version", BuildConfig.VERSION_NAME)
@@ -612,6 +616,8 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         osdHandler.removeCallbacks(hideOsdRunnable)
         AppMenuDialog.dismissIfShowing()
+        UpdateDialog.dismissIfShowing()
+        EdAppsDialog.dismissIfShowing()
         LiveTvDialog.dismissIfShowing()
         LocalPlaylistDialog.dismissIfShowing()
         LocalFileBrowserDialog.dismissIfShowing()

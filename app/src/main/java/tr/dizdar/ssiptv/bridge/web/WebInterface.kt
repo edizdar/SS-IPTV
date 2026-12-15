@@ -173,5 +173,15 @@ class WebInterface(private val context: Context) {
     }
 
     @JavascriptInterface
+    fun openUpdateDialog() {
+        bridge.openUpdateDialog()
+    }
+
+    @JavascriptInterface
+    fun openEdApps() {
+        bridge.openEdApps()
+    }
+
+    @JavascriptInterface
     fun getAppVersionInfo(): String = bridge.getAppVersionInfo()
 }

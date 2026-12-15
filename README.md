@@ -5,15 +5,16 @@
 <h1 align="center">SS IPTV (Modern Android TV & Mobile)</h1>
 
 <p align="center">
-  <strong>Sürüm / Version:</strong> <code>v1.2.0</code> &nbsp;|&nbsp;
+  <strong>Sürüm / Version:</strong> <code>v1.3.0</code> &nbsp;|&nbsp;
   <strong>Lisans / License:</strong> <a href="LICENSE">MIT</a> &nbsp;|&nbsp;
   <a href="https://github.com/edizdar/SS-IPTV/releases/latest"><strong>İndir / Download APK</strong></a>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/main-screen.png" alt="Ana Ekran / Main Screen" width="32%" />
-  <img src="docs/screenshots/live-tv-dialog.png" alt="Canlı TV İzle / Watch Live TV" width="32%" />
-  <img src="docs/screenshots/live-tv-player.png" alt="Canlı TV Oynatıcı / Live TV Player" width="32%" />
+  <img src="docs/screenshots/main-screen.png" alt="Ana Ekran / Main Screen" width="24%" />
+  <img src="docs/screenshots/live-tv-dialog.png" alt="Canlı TV İzle / Watch Live TV" width="24%" />
+  <img src="docs/screenshots/settings-update-edapps.png" alt="Ayarlar Güncelleme & ED Uygulamaları / Settings Update & ED Apps" width="24%" />
+  <img src="docs/screenshots/ed-apps-store.png" alt="ED Uygulamaları Mağazası / ED Apps Store" width="24%" />
 </p>
 
 ---
@@ -36,14 +37,14 @@ Bu proje, **[SS IPTV](https://ss-iptv.com)** (`https://ss-iptv.com`) için hazı
 - **Düşük İnternet Hızlarına Uyumlu Oynatma:** ExoPlayer için 15s–50s tampon, 5 otomatik yeniden deneme ve 20s bağlantı/okuma zaman aşımı; LibVLC için `2000ms` ağ önbelleği ve otomatik yeniden bağlanma (`--http-reconnect`) yapılandırıldı.
 - **Akıllı Otomatik Oynatıcı Motoru:** Hybrid sürümde varsayılan **Oto** mod yayınları en hızlı motor olan Media3 ExoPlayer ile açar; kodek/akış hatasında otomatik LibVLC'ye geçer.
 - **TV Kumandası Odak Yönetimi:** Alt hızlı erişim çubuğu, menüler ve listeler için yüksek kontrastlı odak çerçeveleri ve yakalama fazlı (`capture-phase`) D-pad yönlendirmesi eklendi.
+- **Uygulama İçi Güncelleme & ED Uygulamaları Mağazası:** SS IPTV **Ayarlar (`⚙`)** sol menüsünün en altında ve **Oynatıcı & Bilgi** menüsünde yer alan **Güncelleme (Sürüm Kontrolü)** ile yeni sürüm doğrudan uygulama içinden (`%` ilerlemeli `FileProvider` kurulumuyla) indirilir; **ED Uygulamaları (Mağaza)** ise `github.com/edizdar` üzerindeki tüm APK uygulamalarını otomatik listeleyip tek tıkla kurar.
 
-### v1.2.0 Yenilikleri
-- **Canlı TV İzle (176 Ülke):** Famelack veri kaynağından güncel ülke ve kanal listeleri, iki panelli **Ülkeler / Kanallar** gezgini, anlık arama, `TR` önceliklendirme, son ülke hatırlama ve otomatik yedek yayın denemesi eklendi.
-- **Canlı TV OSD & Kumanda Zapping:** Canlı TV yayınlarında `☰ Ülke / Kanal` OSD düğmesi, `CH+` / `CH-` ile hızlı kanal geçişi ve `Geri` tuşuyla ülke/kanal seçimine dönüş sağlandı.
-- **TV Kumandası Odak Düzeltmesi:** `video_holder` katmanının başlangıçta `WebView`'dan D-pad odağını çalmasına neden olan sorun giderildi (`focusable=false`, `webView.requestFocus()`), alt çubuk eşleştirme koduyla çakışmayacak şekilde hizalandı.
+### v1.3.0 Yenilikleri
+- **Ayarlar Altına Güncelleme & ED Uygulamaları:** SS IPTV **Ayarlar (`⚙`)** sol menüsünde `Bilgi` altına **Güncelleme (Sürüm Kontrolü)** ve **ED Uygulamaları (Mağaza)** eklendi; `Oynatıcı & Bilgi` menüsünde de **Güncelleme** bölümü ayrılıp uygulama içi APK indirme/kurulum (`FileProvider`) eklendi.
+- **Yardım (`?`) Ekranı Düzeltmesi:** Yardım sol menüsündeki tüm başlıkların (`Nasıl Başlamalı?`, `Sıkça Sorulan Sorular`, `Ana Ekran`, `Oynatma Listeleri`, `Ayarlar`, `İletişim`), sayfalama oklarının ve kaydırma oklarının orijinal `tv.js` içeriğiyle eksiksiz çalışması sağlandı.
 
 ### Kurulum ve Kullanım Adımları
-1. [GitHub Releases](https://github.com/edizdar/SS-IPTV/releases/latest) sayfasından ihtiyacınıza göre **Hybrid** (`SS-IPTV-Hybrid-v1.2.0-debug.apk`) veya **Lite** (`SS-IPTV-Lite-v1.2.0-debug.apk`) dosyasını indirin.
+1. [GitHub Releases](https://github.com/edizdar/SS-IPTV/releases/latest) sayfasından ihtiyacınıza göre **Hybrid** (`SS-IPTV-Hybrid-v1.3.0-debug.apk`) veya **Lite** (`SS-IPTV-Lite-v1.3.0-debug.apk`) dosyasını indirin.
 2. Android TV, TV Box veya telefon/tablet cihazınızda **"Bilinmeyen Kaynaklar"** kurulumuna izin verip APK'yı yükleyin (iki sürüm farklı paket adına sahip olduğu için yan yana kurulabilir).
 3. Uygulamayı açtığınızda doğrudan Ana Ekran ve eşleştirme kodunuz görüntülenir.
 4. Dünya kanallarını izlemek için alt çubuktaki **Canlı TV İzle** düğmesine basın; sol panelden ülke, sağ panelden kanal seçip `OK` ile yayını başlatın. Yayın sırasında `CH+` / `CH-` veya OSD üzerinden kanal ve ülke değiştirebilirsiniz.
@@ -57,8 +58,8 @@ cd SS-IPTV
 # Windows: .\gradlew.bat testHybridDebugUnitTest testLiteDebugUnitTest assembleHybridDebug assembleLiteDebug
 ```
 Çıktı APK'lar:
-- `app/build/outputs/apk/hybrid/debug/SS-IPTV-Hybrid-v1.2.0-debug.apk`
-- `app/build/outputs/apk/lite/debug/SS-IPTV-Lite-v1.2.0-debug.apk`
+- `app/build/outputs/apk/hybrid/debug/SS-IPTV-Hybrid-v1.3.0-debug.apk`
+- `app/build/outputs/apk/lite/debug/SS-IPTV-Lite-v1.3.0-debug.apk`
 
 ---
 
@@ -80,14 +81,14 @@ This project is an **updated, improved, and feature-enhanced** Android & Android
 - **Low-Bandwidth & Slow-Network Tuning:** Configured ExoPlayer with 15s–50s buffering, 5 automatic retries, and 20s connect/read timeouts, plus LibVLC `2000ms` network caching and `--http-reconnect`.
 - **Auto-Fallback Hybrid Playback:** Hybrid defaults to **Auto** mode, starting streams on Media3 ExoPlayer and automatically falling back to LibVLC on codec/stream errors.
 - **TV Remote D-pad Focus Navigation:** Capture-phase D-pad navigation for the bottom quick bar and high-contrast focus borders across menus and playlists.
+- **In-App Updater & ED Apps Store:** Dedicated **Update (Check & Install)** and **ED Apps (GitHub Store)** entries at the bottom of SS IPTV's **Settings (`⚙`)** sidebar and in **Player & Info**, supporting direct APK download (`%` progress via `FileProvider`) and automatic discovery of all `.apk` releases on `github.com/edizdar`.
 
-### What's New in v1.2.0
-- **Watch Live TV (176 Countries):** Live country/channel fetching from Famelack, two-pane TV-remote browser, real-time search filter, last-country persistence, and automatic multi-stream fallback.
-- **Live TV OSD & Zapping:** Added `☰ Country / Ch` OSD button, `CH+` / `CH-` channel switching, and `Back` to return directly to the country/channel picker.
-- **TV Remote Focus Fix:** Prevented `video_holder` from stealing initial D-pad focus away from `WebView` (`focusable=false`, `webView.requestFocus()`) and compacted the 3-button bottom bar cleanly.
+### What's New in v1.3.0
+- **Settings Update & ED Apps Store:** Added **Update (Check & Install)** (`UpdateDialog`) and **ED Apps (GitHub Store)** (`EdAppsDialog`) directly below `Information` in SS IPTV's **Settings (`⚙`)** sidebar, plus in-app APK download/install in `AppMenuDialog`.
+- **Help (`?`) Screen Restored:** Removed destructive DOM patching so all native `tv.js` Help topics, pagination arrows, and scroll controls work properly while updating only the contact email leaf node.
 
 ### Installation & Usage Guide
-1. Download either **Hybrid** (`SS-IPTV-Hybrid-v1.2.0-debug.apk`) or **Lite** (`SS-IPTV-Lite-v1.2.0-debug.apk`) from [GitHub Releases](https://github.com/edizdar/SS-IPTV/releases/latest).
+1. Download either **Hybrid** (`SS-IPTV-Hybrid-v1.3.0-debug.apk`) or **Lite** (`SS-IPTV-Lite-v1.3.0-debug.apk`) from [GitHub Releases](https://github.com/edizdar/SS-IPTV/releases/latest).
 2. Enable **Install unknown apps** on your Android TV or mobile device and install the APK (both editions use distinct package IDs and can be installed side by side).
 3. Launch the app to open the Main Screen directly with your pairing code.
 4. Select **Watch Live TV** on the bottom bar to pick a country and channel; use `CH+` / `CH-` or the OSD to switch channels or countries during playback.
@@ -101,8 +102,8 @@ cd SS-IPTV
 # Windows: .\gradlew.bat testHybridDebugUnitTest testLiteDebugUnitTest assembleHybridDebug assembleLiteDebug
 ```
 Output APKs:
-- `app/build/outputs/apk/hybrid/debug/SS-IPTV-Hybrid-v1.2.0-debug.apk`
-- `app/build/outputs/apk/lite/debug/SS-IPTV-Lite-v1.2.0-debug.apk`
+- `app/build/outputs/apk/hybrid/debug/SS-IPTV-Hybrid-v1.3.0-debug.apk`
+- `app/build/outputs/apk/lite/debug/SS-IPTV-Lite-v1.3.0-debug.apk`
 
 ---
 

@@ -66,6 +66,8 @@ class ApplicationBridge private constructor() {
     private var onOpenLiveTv: (() -> Unit)? = null
     private var onOpenLocalPlaylist: (() -> Unit)? = null
     private var onOpenAppMenu: (() -> Unit)? = null
+    private var onOpenUpdateDialog: (() -> Unit)? = null
+    private var onOpenEdApps: (() -> Unit)? = null
     private var appVersionInfoProvider: (() -> String)? = null
     private var onLocalMediaState: ((String, Int, String) -> Unit)? = null
     var mediaController: MediaController? = null
@@ -84,6 +86,8 @@ class ApplicationBridge private constructor() {
         onOpenLiveTv: (() -> Unit)? = null,
         onOpenLocalPlaylist: (() -> Unit)? = null,
         onOpenAppMenu: (() -> Unit)? = null,
+        onOpenUpdateDialog: (() -> Unit)? = null,
+        onOpenEdApps: (() -> Unit)? = null,
         appVersionInfoProvider: (() -> String)? = null,
         onLocalMediaState: ((String, Int, String) -> Unit)? = null
     ) {
@@ -92,6 +96,8 @@ class ApplicationBridge private constructor() {
         this.onOpenLiveTv = onOpenLiveTv
         this.onOpenLocalPlaylist = onOpenLocalPlaylist
         this.onOpenAppMenu = onOpenAppMenu
+        this.onOpenUpdateDialog = onOpenUpdateDialog
+        this.onOpenEdApps = onOpenEdApps
         this.appVersionInfoProvider = appVersionInfoProvider
         this.onLocalMediaState = onLocalMediaState
         ready = false
@@ -245,6 +251,14 @@ class ApplicationBridge private constructor() {
         mainHandler.post { onOpenAppMenu?.invoke() }
     }
 
+    fun openUpdateDialog() {
+        mainHandler.post { onOpenUpdateDialog?.invoke() }
+    }
+
+    fun openEdApps() {
+        mainHandler.post { onOpenEdApps?.invoke() }
+    }
+
     fun getAppVersionInfo(): String = appVersionInfoProvider?.invoke() ?: "{}"
 
     fun destroy() {
@@ -253,6 +267,8 @@ class ApplicationBridge private constructor() {
         onOpenLiveTv = null
         onOpenLocalPlaylist = null
         onOpenAppMenu = null
+        onOpenUpdateDialog = null
+        onOpenEdApps = null
         appVersionInfoProvider = null
         onLocalMediaState = null
         webViewRef = null

@@ -243,65 +243,11 @@ object AppMenuDialog {
         // Actions
         root.addView(sectionLabel(context, if (isTr) "Araçlar" else "Tools", gap))
 
-        val statusText = TextView(context).apply {
+        val toolsStatusText = TextView(context).apply {
             textSize = 12f
             setTextColor(Color.parseColor("#CBD5E1"))
-            setPadding(0, gap / 2, 0, gap / 2)
+            setPadding(0, gap / 4, 0, gap / 4)
         }
-
-        val checkUpdateBtn = styledButton(
-            context,
-            if (isTr) "Güncellemeleri Kontrol Et" else "Check for Updates",
-            false
-        ).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = gap / 2 }
-            setOnClickListener {
-                statusText.text = if (isTr) "Kontrol ediliyor..." else "Checking..."
-                scope.launch(Dispatchers.Main) {
-                    val res = UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
-                    if (dialogRef?.isShowing != true) return@launch
-                    when (res) {
-                        is UpdateResult.UpdateAvailable -> {
-                            statusText.text = if (isTr) {
-                                "Yeni sürüm mevcut: ${res.version}\n${res.notes}"
-                            } else {
-                                "New version available: ${res.version}\n${res.notes}"
-                            }
-                            text = if (isTr) "İndir (${res.version})" else "Download (${res.version})"
-                            setOnClickListener {
-                                val opened = runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse(res.downloadUrl))
-                                    )
-                                }.isSuccess
-                                if (!opened) {
-                                    statusText.text = res.downloadUrl
-                                }
-                            }
-                        }
-                        is UpdateResult.UpToDate -> {
-                            statusText.text = if (isTr) {
-                                "Uygulama güncel (v${res.currentVersion})."
-                            } else {
-                                "App is up to date (v${res.currentVersion})."
-                            }
-                        }
-                        UpdateResult.Unavailable -> {
-                            statusText.text = if (isTr) {
-                                "Güncelleme sunucusuna ulaşılamadı."
-                            } else {
-                                "Update server unreachable."
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        root.addView(checkUpdateBtn)
-        root.addView(statusText)
 
         val reloadBtn = styledButton(
             context,
@@ -330,10 +276,149 @@ object AppMenuDialog {
             ).apply { topMargin = gap / 2 }
             setOnClickListener {
                 onClearCache()
-                statusText.text = if (isTr) "Önbellek temizlendi." else "Cache cleared."
+                toolsStatusText.text = if (isTr) "Önbellek temizlendi." else "Cache cleared."
             }
         }
         root.addView(clearCacheBtn)
+        root.addView(toolsStatusText)
+
+        // Update section (at bottom)
+        root.addView(sectionLabel(context, if (isTr) "Güncelleme" else "Update", gap))
+        root.addView(TextView(context).apply {
+            text = if (isTr) {
+                "Mevcut sürüm: v${BuildConfig.VERSION_NAME} (${BuildConfig.EDITION_NAME})"
+            } else {
+                "Current version: v${BuildConfig.VERSION_NAME} (${BuildConfig.EDITION_NAME})"
+            }
+            textSize = 12f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, 0, 0, gap / 4)
+        })
+
+        val updateStatusText = TextView(context).apply {
+            textSize = 12f
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setPadding(0, gap / 3, 0, gap / 3)
+        }
+
+        val checkUpdateBtn = styledButton(
+            context,
+            if (isTr) "Güncellemeleri Kontrol Et" else "Check for Updates",
+            false
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = gap / 2 }
+            var downloadingUpdate = false
+            setOnClickListener {
+                if (downloadingUpdate) return@setOnClickListener
+                updateStatusText.text = if (isTr) "Kontrol ediliyor..." else "Checking..."
+                scope.launch(Dispatchers.Main) {
+                    val res = UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
+                    if (dialogRef?.isShowing != true) return@launch
+                    when (res) {
+                        is UpdateResult.UpdateAvailable -> {
+                            updateStatusText.text = if (isTr) {
+                                "Yeni sürüm mevcut: ${res.version}\n${res.notes}"
+                            } else {
+                                "New version available: ${res.version}\n${res.notes}"
+                            }
+                            text = if (isTr) "İndir ve Kur (${res.version})" else "Download & Install (${res.version})"
+                            setOnClickListener {
+                                if (downloadingUpdate) return@setOnClickListener
+                                if (res.downloadUrl.endsWith(".apk", ignoreCase = true)) {
+                                    downloadingUpdate = true
+                                    updateStatusText.text = if (isTr) "İndiriliyor... %0" else "Downloading... 0%"
+                                    scope.launch(Dispatchers.Main) {
+                                        val dlRes = UpdateChecker.downloadAndInstallApk(
+                                            context = context,
+                                            apkUrl = res.downloadUrl,
+                                            fileName = "SS-IPTV-${BuildConfig.EDITION_NAME}-${res.version}.apk",
+                                            onProgress = { pct ->
+                                                if (dialogRef?.isShowing == true) {
+                                                    updateStatusText.text = if (isTr) {
+                                                        "İndiriliyor... %$pct"
+                                                    } else {
+                                                        "Downloading... $pct%"
+                                                    }
+                                                }
+                                            }
+                                        )
+                                        downloadingUpdate = false
+                                        if (dialogRef?.isShowing != true) return@launch
+                                        dlRes.onSuccess {
+                                            updateStatusText.text = if (isTr) {
+                                                "Kurulum ekranı açıldı."
+                                            } else {
+                                                "Installer opened."
+                                            }
+                                        }.onFailure { err ->
+                                            val opened = runCatching {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, Uri.parse(res.downloadUrl))
+                                                )
+                                            }.isSuccess
+                                            if (!opened) {
+                                                updateStatusText.text = if (isTr) {
+                                                    "İndirme hatası (${err.message ?: "hata"})."
+                                                } else {
+                                                    "Download failed (${err.message ?: "error"})."
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    val opened = runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(res.downloadUrl))
+                                        )
+                                    }.isSuccess
+                                    if (!opened) {
+                                        updateStatusText.text = res.downloadUrl
+                                    }
+                                }
+                            }
+                        }
+                        is UpdateResult.UpToDate -> {
+                            updateStatusText.text = if (isTr) {
+                                "Uygulama güncel (v${res.currentVersion})."
+                            } else {
+                                "App is up to date (v${res.currentVersion})."
+                            }
+                        }
+                        UpdateResult.Unavailable -> {
+                            updateStatusText.text = if (isTr) {
+                                "Güncelleme sunucusuna ulaşılamadı."
+                            } else {
+                                "Update server unreachable."
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        root.addView(checkUpdateBtn)
+        root.addView(updateStatusText)
+
+        // ED Apps section (below Update)
+        root.addView(sectionLabel(context, if (isTr) "ED Uygulamaları" else "ED Apps", gap))
+        val edAppsBtn = styledButton(
+            context,
+            if (isTr) "ED Uygulamaları (GitHub)" else "ED Apps (GitHub)",
+            false
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = gap / 2 }
+            setOnClickListener {
+                dialogRef?.dismiss()
+                EdAppsDialog.show(context, scope)
+            }
+        }
+        focusTargets["ed_apps"] = edAppsBtn
+        root.addView(edAppsBtn)
 
         val scroll = ScrollView(context).apply {
             isFocusable = false

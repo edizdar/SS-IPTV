@@ -216,6 +216,8 @@
                     var cachedInfo = null;
                     var quickBarFocused = false;
                     var quickBarIndex = 0;
+                    var settingsBarFocused = false;
+                    var settingsBarIndex = 0;
 
                     function getAppInfo(forceRefresh) {
                         if (!forceRefresh && cachedInfo) return cachedInfo;
@@ -225,7 +227,7 @@
                                 return cachedInfo;
                             }
                         } catch (e) {}
-                        return { version: "1.2.0", edition: "Hybrid", hasVlc: true, localCount: 0 };
+                        return { version: "1.3.0", edition: "Hybrid", hasVlc: true, localCount: 0 };
                     }
 
                     function findDeepestContainer(needle) {
@@ -333,6 +335,69 @@
                         }
                     }
 
+                    function updateSettingsBarFocusStyles() {
+                        var uBtn = document.getElementById("dizdar-set-update");
+                        var eBtn = document.getElementById("dizdar-set-edapps");
+                        if (!uBtn || !eBtn) return;
+                        var idleStyle = "width:100%;text-align:left;background:rgba(15,23,42,0.92);color:#e2e8f0;border:1.5px solid #334155;border-radius:6px;padding:9px 12px;font-size:14px;font-weight:600;cursor:pointer;outline:none;box-sizing:border-box;";
+                        var activeStyle = "width:100%;text-align:left;background:#0284c7;color:#ffffff;border:2px solid #ffffff;border-radius:6px;padding:9px 12px;font-size:14px;font-weight:700;cursor:pointer;outline:none;box-sizing:border-box;box-shadow:0 0 14px rgba(56,189,248,0.8);";
+                        uBtn.style.cssText = (settingsBarFocused && settingsBarIndex === 0) ? activeStyle : idleStyle;
+                        eBtn.style.cssText = (settingsBarFocused && settingsBarIndex === 1) ? activeStyle : idleStyle;
+                    }
+
+                    function ensureSettingsBar(isSettings, isTr) {
+                        var bar = document.getElementById("dizdar-settings-bar");
+                        if (!isSettings) {
+                            settingsBarFocused = false;
+                            if (bar) bar.style.display = "none";
+                            return;
+                        }
+                        if (!bar) {
+                            bar = document.createElement("div");
+                            bar.id = "dizdar-settings-bar";
+                            bar.style.cssText =
+                                "position:fixed;left:18px;bottom:24px;width:24%;min-width:210px;z-index:9990;display:flex;flex-direction:column;gap:8px;";
+
+                            var updateBtn = document.createElement("button");
+                            updateBtn.id = "dizdar-set-update";
+                            updateBtn.type = "button";
+                            updateBtn.onclick = function () {
+                                settingsBarFocused = false;
+                                updateSettingsBarFocusStyles();
+                                if (window._ssiptv_androidTV && typeof window._ssiptv_androidTV.openUpdateDialog === "function") {
+                                    window._ssiptv_androidTV.openUpdateDialog();
+                                }
+                            };
+
+                            var edAppsBtn = document.createElement("button");
+                            edAppsBtn.id = "dizdar-set-edapps";
+                            edAppsBtn.type = "button";
+                            edAppsBtn.onclick = function () {
+                                settingsBarFocused = false;
+                                updateSettingsBarFocusStyles();
+                                if (window._ssiptv_androidTV && typeof window._ssiptv_androidTV.openEdApps === "function") {
+                                    window._ssiptv_androidTV.openEdApps();
+                                }
+                            };
+
+                            bar.appendChild(updateBtn);
+                            bar.appendChild(edAppsBtn);
+                            document.body.appendChild(bar);
+                            updateSettingsBarFocusStyles();
+                        }
+                        if (bar.style.display !== "flex") bar.style.display = "flex";
+                        var uBtn = document.getElementById("dizdar-set-update");
+                        var eBtn = document.getElementById("dizdar-set-edapps");
+                        if (uBtn) {
+                            var nextUp = isTr ? "Güncelleme (Sürüm Kontrolü)" : "Update (Check & Install)";
+                            if (uBtn.textContent !== nextUp) uBtn.textContent = nextUp;
+                        }
+                        if (eBtn) {
+                            var nextEd = isTr ? "ED Uygulamaları (Mağaza)" : "ED Apps (GitHub Store)";
+                            if (eBtn.textContent !== nextEd) eBtn.textContent = nextEd;
+                        }
+                    }
+
                     window._dizdarRefreshInfo = function () {
                         cachedInfo = null;
                         applyPatch();
@@ -348,7 +413,8 @@
                             ev.stopImmediatePropagation();
                             return;
                         }
-                        if (quickBarFocused && (kc === 37 || kc === 38 || kc === 39 || kc === 40 || kc === 13 || kc === 23 || kc === 32 || kc === 27)) {
+                        if ((quickBarFocused || settingsBarFocused) &&
+                            (kc === 37 || kc === 38 || kc === 39 || kc === 40 || kc === 13 || kc === 23 || kc === 32 || kc === 27)) {
                             ev.preventDefault();
                             ev.stopImmediatePropagation();
                         }
@@ -356,13 +422,55 @@
 
                     window.addEventListener("keydown", function (ev) {
                         var bar = document.getElementById("dizdar-quick-bar");
-                        if (!bar || bar.style.display === "none") {
-                            quickBarFocused = false;
-                            return;
-                        }
+                        var setBar = document.getElementById("dizdar-settings-bar");
+                        var quickVisible = !!(bar && bar.style.display !== "none");
+                        var settingsVisible = !!(setBar && setBar.style.display !== "none");
+                        if (!quickVisible) quickBarFocused = false;
+                        if (!settingsVisible) settingsBarFocused = false;
+                        if (!quickVisible && !settingsVisible) return;
+
                         var kc = ev.keyCode || ev.which;
 
-                        if (quickBarFocused) {
+                        if (settingsVisible && settingsBarFocused) {
+                            if (kc === 40) { // Down -> move to ED Apps
+                                ev.preventDefault();
+                                ev.stopImmediatePropagation();
+                                settingsBarIndex = 1;
+                                updateSettingsBarFocusStyles();
+                                return;
+                            }
+                            if (kc === 38) { // Up -> index 0 or return to Bilgi
+                                ev.preventDefault();
+                                ev.stopImmediatePropagation();
+                                if (settingsBarIndex === 1) {
+                                    settingsBarIndex = 0;
+                                    updateSettingsBarFocusStyles();
+                                } else {
+                                    settingsBarFocused = false;
+                                    updateSettingsBarFocusStyles();
+                                }
+                                return;
+                            }
+                            if (kc === 13 || kc === 23 || kc === 32) { // OK
+                                ev.preventDefault();
+                                ev.stopImmediatePropagation();
+                                suppressNextKeyUp = true;
+                                var sIds = ["dizdar-set-update", "dizdar-set-edapps"];
+                                var sBtn = document.getElementById(sIds[settingsBarIndex] || "dizdar-set-update");
+                                if (sBtn) sBtn.click();
+                                return;
+                            }
+                            if (kc === 39 || kc === 27) { // Right / Escape -> exit settings bar
+                                ev.preventDefault();
+                                ev.stopImmediatePropagation();
+                                settingsBarFocused = false;
+                                updateSettingsBarFocusStyles();
+                                return;
+                            }
+                            return;
+                        }
+
+                        if (quickVisible && quickBarFocused) {
                             if (kc === 37) { // Left
                                 ev.preventDefault();
                                 ev.stopImmediatePropagation();
@@ -412,7 +520,11 @@
 
                             setTimeout(function () {
                                 var barNow = document.getElementById("dizdar-quick-bar");
-                                if (!barNow || barNow.style.display === "none") return;
+                                var setBarNow = document.getElementById("dizdar-settings-bar");
+                                var qVis = !!(barNow && barNow.style.display !== "none");
+                                var sVis = !!(setBarNow && setBarNow.style.display !== "none");
+                                if (!qVis && !sVis) return;
+
                                 var afterSelected = "";
                                 var selAfter = document.querySelector(".focus, .focused, .selected, [class*='focus'], [class*='active']");
                                 if (selAfter) {
@@ -420,17 +532,20 @@
                                     afterSelected = Math.round(r2.top) + ":" + Math.round(r2.left) + ":" + (selAfter.textContent || "").trim().slice(0, 32);
                                 }
                                 var afterActive = document.activeElement;
-
-                                if (beforeSelected === afterSelected && beforeActive === afterActive) {
-                                    quickBarFocused = true;
-                                    quickBarIndex = 0;
-                                    updateQuickBarFocusStyles();
-                                } else if (sel && selAfter) {
+                                var noDownMove = (beforeSelected === afterSelected && beforeActive === afterActive);
+                                if (!noDownMove && sel && selAfter) {
                                     var dy = selAfter.getBoundingClientRect().top - sel.getBoundingClientRect().top;
-                                    if (dy <= 5) {
+                                    if (dy <= 5) noDownMove = true;
+                                }
+                                if (noDownMove) {
+                                    if (qVis) {
                                         quickBarFocused = true;
                                         quickBarIndex = 0;
                                         updateQuickBarFocusStyles();
+                                    } else if (sVis) {
+                                        settingsBarFocused = true;
+                                        settingsBarIndex = 0;
+                                        updateSettingsBarFocusStyles();
                                     }
                                 }
                             }, 80);
@@ -457,24 +572,31 @@
                                         bodyText.indexOf("Help") === -1 &&
                                         info.lang === "TR");
 
+                            var isSettings = ((bodyText.indexOf("Ayarlar") !== -1 && bodyText.indexOf("Bilgi") !== -1 && bodyText.indexOf("Genel") !== -1) ||
+                                              (bodyText.indexOf("Settings") !== -1 && bodyText.indexOf("Information") !== -1 && bodyText.indexOf("General") !== -1)) &&
+                                             bodyText.indexOf("Yardım") === -1 && bodyText.indexOf("Help") === -1;
+
                             var hasMainTile = bodyText.indexOf("The Main Screen") !== -1 ||
                                               bodyText.indexOf("Ana Ekran") !== -1 ||
                                               bodyText.indexOf("Open TV") !== -1 ||
                                               bodyText.indexOf("TV'yi Aç") !== -1 ||
                                               document.querySelectorAll("[class*='tile'], [class*='card']").length > 0;
-                            var hasSubScreen = bodyText.indexOf("Son Haberler") !== -1 ||
+                            var hasSubScreen = isSettings ||
+                                               bodyText.indexOf("Son Haberler") !== -1 ||
                                                bodyText.indexOf("Latest News") !== -1 ||
                                                bodyText.indexOf("Yardım") !== -1 ||
                                                bodyText.indexOf("Help") !== -1 ||
                                                bodyText.indexOf("Provider selection") !== -1 ||
-                                               bodyText.indexOf("End user license") !== -1 ||
-                                               bodyText.indexOf("General") !== -1 && bodyText.indexOf("Content") !== -1;
+                                               bodyText.indexOf("End user license") !== -1;
                             var isMain = hasMainTile && !hasSubScreen;
                             ensureQuickBar(isMain, isTr, info);
+                            ensureSettingsBar(isSettings, isTr);
 
-                            // 1. Replace outdated 2015 News (Envelope icon)
-                            if (bodyText.indexOf("LG Smart TV Apps Contest 2012") !== -1 ||
-                                bodyText.indexOf("09/05/2015") !== -1) {
+                            // 1. Replace outdated 2015 News ONLY on the News (Envelope) screen
+                            var isNewsScreen = bodyText.indexOf("Son Haberler") !== -1 || bodyText.indexOf("Latest News") !== -1;
+                            if (isNewsScreen &&
+                                (bodyText.indexOf("LG Smart TV Apps Contest 2012") !== -1 ||
+                                 bodyText.indexOf("09/05/2015") !== -1)) {
                                 var newsBox = findDeepestContainer("LG Smart TV Apps Contest 2012") ||
                                               findDeepestContainer("09/05/2015");
                                 if (newsBox && !newsBox.getAttribute("data-dizdar-patched")) {
@@ -506,40 +628,16 @@
                                 }
                             }
 
-                            // 2. Replace "How to start?" (Nasıl Başlamalı?) and "Contacts" (İletişim) in Help (?) cleanly without overlap
-                            if (bodyText.indexOf("İlk başlangıçta SS IPTV") !== -1 ||
-                                bodyText.indexOf("At the first start SS IPTV") !== -1) {
-                                var startBox = findDeepestContainer("İlk başlangıçta SS IPTV") ||
-                                               findDeepestContainer("At the first start SS IPTV");
-                                if (startBox && !startBox.getAttribute("data-dizdar-patched")) {
-                                    startBox.setAttribute("data-dizdar-patched", "1");
-                                    startBox.style.overflowY = "auto";
-                                    startBox.innerHTML = isTr
-                                        ? '<div style="font-size:15px;line-height:1.35;color:#1e293b;">' +
-                                          '<p style="margin:0 0 6px 0;color:#0f172a;"><strong>SS IPTV ' + info.edition + ' v' + info.version + ' — Başlangıç ve Desteklenen Cihazlar</strong></p>' +
-                                          '<p style="margin:0 0 6px 0;"><strong>1. Kanal Listesi:</strong> Ana Ekrandaki <em>Yerel IPTV Listesi</em> düğmesiyle <code>.m3u/.m3u8</code> açabilir, <code>http://127.0.0.1:8977/local.m3u</code> ekleyebilir veya eşleştirme kodunu kullanabilirsiniz.</p>' +
-                                          '<p style="margin:0 0 6px 0;"><strong>2. Cihazlar:</strong> Android 5.0–16+ (API 21–36) Android TV, Google TV, TV Box, telefon ve tabletler (<code>arm64-v8a</code> &amp; <code>armeabi-v7a</code>). Hybrid tüm eski/yeni kodekleri destekler.</p>' +
-                                          '<p style="margin:0;color:#0f172a;"><strong>Geliştirici:</strong> Erol Dizdar • https://www.eroldizdar.tr<br/><strong>GitHub:</strong> https://github.com/edizdar/SS-IPTV</p></div>'
-                                        : '<div style="font-size:15px;line-height:1.35;color:#1e293b;">' +
-                                          '<p style="margin:0 0 6px 0;color:#0f172a;"><strong>SS IPTV ' + info.edition + ' v' + info.version + ' — Quick Start &amp; Supported Devices</strong></p>' +
-                                          '<p style="margin:0 0 6px 0;"><strong>1. Playlists:</strong> Use <em>Local IPTV Playlist</em> on the Main Screen for local <code>.m3u/.m3u8</code> files, add <code>http://127.0.0.1:8977/local.m3u</code>, or use your pairing code.</p>' +
-                                          '<p style="margin:0 0 6px 0;"><strong>2. Devices:</strong> Android 5.0–16+ (API 21–36) Android TV, Google TV, TV Box, phone &amp; tablet (<code>arm64-v8a</code> &amp; <code>armeabi-v7a</code>). Hybrid supports legacy &amp; modern codecs.</p>' +
-                                          '<p style="margin:0;color:#0f172a;"><strong>Developer:</strong> Erol Dizdar • https://www.eroldizdar.tr<br/><strong>GitHub:</strong> https://github.com/edizdar/SS-IPTV</p></div>';
-                                }
-                            }
-
+                            // 2. Replace ONLY leaf support@ss-iptv.com text node without breaking Help (?) navigation
                             if (bodyText.indexOf("support@ss-iptv.com") !== -1) {
-                                var helpBox = findDeepestContainer("support@ss-iptv.com");
-                                if (helpBox && !helpBox.getAttribute("data-dizdar-patched")) {
-                                    helpBox.setAttribute("data-dizdar-patched", "1");
-                                    helpBox.style.overflowY = "auto";
-                                    helpBox.innerHTML = isTr
-                                        ? '<p style="margin:0 0 12px 0;line-height:1.5;color:#0f172a;"><strong>SS IPTV ' + info.edition + ' v' + info.version + '</strong></p>' +
-                                          '<p style="margin:0 0 12px 0;line-height:1.5;color:#1e293b;"><strong>Desteklenen Cihazlar:</strong> Android 5.0–16+ (Android TV, Google TV, TV Box, Telefon/Tablet • arm64-v8a &amp; armeabi-v7a).</p>' +
-                                          '<p style="margin:0;line-height:1.5;color:#0f172a;"><strong>Geliştirici:</strong> Erol Dizdar<br/><strong>Web:</strong> https://www.eroldizdar.tr<br/><strong>GitHub:</strong> https://github.com/edizdar/SS-IPTV</p>'
-                                        : '<p style="margin:0 0 12px 0;line-height:1.5;color:#0f172a;"><strong>SS IPTV ' + info.edition + ' v' + info.version + '</strong></p>' +
-                                          '<p style="margin:0 0 12px 0;line-height:1.5;color:#1e293b;"><strong>Supported Devices:</strong> Android 5.0–16+ (Android TV, Google TV, TV Box, Phone/Tablet • arm64-v8a &amp; armeabi-v7a).</p>' +
-                                          '<p style="margin:0;line-height:1.5;color:#0f172a;"><strong>Developer:</strong> Erol Dizdar<br/><strong>Web:</strong> https://www.eroldizdar.tr<br/><strong>GitHub:</strong> https://github.com/edizdar/SS-IPTV</p>';
+                                var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
+                                var tNode;
+                                while ((tNode = walker.nextNode())) {
+                                    if (tNode.nodeValue && tNode.nodeValue.indexOf("support@ss-iptv.com") !== -1) {
+                                        tNode.nodeValue = isTr
+                                            ? "Geliştirici: Erol Dizdar (https://www.eroldizdar.tr) • GitHub: https://github.com/edizdar/SS-IPTV"
+                                            : "Developer: Erol Dizdar (https://www.eroldizdar.tr) • GitHub: https://github.com/edizdar/SS-IPTV";
+                                    }
                                 }
                             }
                         } catch (e2) {
