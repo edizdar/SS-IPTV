@@ -20,7 +20,7 @@
 
 ## Türkçe (TR)
 
-Orijinal `SS_IPTV_v1.0.apk` (Android 5.0 / API 21, 32-bit) mimarisi ve web/JavaScript köprü protokolü korunarak modern Android, Android TV, Google TV, TV Box, telefon ve tablet cihazlar için güncellenmiş iki farklı sürüm tek depoda sunulur:
+Bu proje, **[SS IPTV](https://ss-iptv.com)** (`https://ss-iptv.com`) için hazırlanmış orijinal Android TV uygulamasının (`SS_IPTV_v1.0.apk`) arayüzü, eşleştirme kodu ve web/JavaScript köprü protokolü korunarak modern Android, Android TV, Google TV, TV Box, telefon ve tablet cihazlar için **güncellenmiş, iyileştirilmiş ve ek özelliklerle geliştirilmiş** halidir. Tek depoda iki farklı sürüm sunulur:
 
 | Sürüm | Paket Adı | Oynatıcı Motoru | Boyut | Kullanım Amacı |
 | :--- | :--- | :--- | :--- | :--- |
@@ -64,7 +64,7 @@ cd SS-IPTV
 
 ## English (EN)
 
-Modernized Android TV, Google TV, TV Box, phone, and tablet builds preserving the original `SS_IPTV_v1.0.apk` web/JavaScript bridge protocol, offered in two editions in a single repository:
+This project is an **updated, improved, and feature-enhanced** Android & Android TV build of the original **[SS IPTV](https://ss-iptv.com)** (`https://ss-iptv.com`) application (`SS_IPTV_v1.0.apk`), preserving the official SS IPTV interface, pairing code, and web/JavaScript bridge protocol while adding modern codecs, Android 16 support, local M3U management, and built-in Live TV. Two editions are provided in a single repository:
 
 | Edition | Package Name | Player Engine | Size | Best For |
 | :--- | :--- | :--- | :--- | :--- |
