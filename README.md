@@ -52,9 +52,11 @@ Orijinal `SS_IPTV_v1.0.apk` (Android 5.0 / API 21, 32-bit) mimarisi ve web/JavaS
 5. Oynatıcı motorunu seçmek, menü dilini (`TR` / `EN`) değiştirmek, önbelleği temizlemek veya güncelleme kontrolü yapmak için **Oynatıcı & Bilgi** düğmesini ya da kumandadaki `Menu` / `Info` / `Settings` tuşunu kullanın.
 
 ### Kaynaktan Derleme
-```powershell
-cd D:\Projeler\Projeler\SS-IPTV
-.\gradlew.bat testHybridDebugUnitTest testLiteDebugUnitTest assembleHybridDebug assembleLiteDebug
+```bash
+git clone https://github.com/edizdar/SS-IPTV.git
+cd SS-IPTV
+./gradlew testHybridDebugUnitTest testLiteDebugUnitTest assembleHybridDebug assembleLiteDebug
+# Windows: .\gradlew.bat testHybridDebugUnitTest testLiteDebugUnitTest assembleHybridDebug assembleLiteDebug
 ```
 Çıktı APK'lar:
 - `app/build/outputs/apk/hybrid/debug/SS-IPTV-Hybrid-v1.1.0-debug.apk`
@@ -96,9 +98,11 @@ Modernized Android TV, Google TV, TV Box, phone, and tablet builds preserving th
 5. Open **Player & Info** (or press `Menu` / `Info` / `Settings` on your remote) to switch menu language (`TR` / `EN`), choose the player engine, clear cache, or check for updates.
 
 ### Build from Source
-```powershell
-cd D:\Projeler\Projeler\SS-IPTV
-.\gradlew.bat testHybridDebugUnitTest testLiteDebugUnitTest assembleHybridDebug assembleLiteDebug
+```bash
+git clone https://github.com/edizdar/SS-IPTV.git
+cd SS-IPTV
+./gradlew testHybridDebugUnitTest testLiteDebugUnitTest assembleHybridDebug assembleLiteDebug
+# Windows: .\gradlew.bat testHybridDebugUnitTest testLiteDebugUnitTest assembleHybridDebug assembleLiteDebug
 ```
 Output APKs:
 - `app/build/outputs/apk/hybrid/debug/SS-IPTV-Hybrid-v1.1.0-debug.apk`
