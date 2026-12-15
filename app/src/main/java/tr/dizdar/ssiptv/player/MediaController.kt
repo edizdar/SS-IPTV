@@ -164,12 +164,18 @@ class MediaController(
             val requested = options.optString("player")
             val useVlc = resolveUseVlc(PlayerFactory.hasVlc, mode, requested)
 
-            activePlayer?.release()
-            val player: MediaPlayerInterface = if (useVlc) {
-                PlayerFactory.createVlcPlayer(activity.applicationContext, internalListener)
-                    ?: ExoMediaPlayer(activity.applicationContext, subtitleView, internalListener)
+            val current = activePlayer
+            val canReuse = current != null && ((useVlc && current.playerId == "vlc") || (!useVlc && current.playerId == "exo"))
+            val player: MediaPlayerInterface = if (canReuse) {
+                current!!
             } else {
-                ExoMediaPlayer(activity.applicationContext, subtitleView, internalListener)
+                current?.release()
+                if (useVlc) {
+                    PlayerFactory.createVlcPlayer(activity.applicationContext, internalListener)
+                        ?: ExoMediaPlayer(activity.applicationContext, subtitleView, internalListener)
+                } else {
+                    ExoMediaPlayer(activity.applicationContext, subtitleView, internalListener)
+                }
             }
             activePlayer = player
             attachActiveViews(player)
@@ -252,7 +258,9 @@ class MediaController(
                 lp.topMargin = y
             }
             videoHolder.layoutParams = lp
-            activePlayer?.onSurfaceSizeChanged(width, height)
+            val effectiveW = if (width > 0) width else videoHolder.width.takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels
+            val effectiveH = if (height > 0) height else videoHolder.height.takeIf { it > 0 } ?: activity.resources.displayMetrics.heightPixels
+            activePlayer?.onSurfaceSizeChanged(effectiveW, effectiveH)
         }
     }
 
@@ -263,10 +271,15 @@ class MediaController(
     }
 
     fun release() {
-        mainHandler.post {
+        val cleanup = Runnable {
             activePlayer?.release()
             activePlayer = null
             setKeepScreenOn(false)
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            cleanup.run()
+        } else {
+            mainHandler.post(cleanup)
         }
     }
 }

@@ -2,6 +2,8 @@ package tr.dizdar.ssiptv.player
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.SurfaceView
 import android.view.TextureView
 import org.json.JSONObject
@@ -21,6 +23,7 @@ class VlcMediaPlayer(
 
     override val playerId: String = "vlc"
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var libVlc: LibVLC? = null
     private var mediaPlayer: MediaPlayer? = null
     private var surfaceView: SurfaceView? = null
@@ -28,23 +31,56 @@ class VlcMediaPlayer(
 
     private var videoWidth = 0
     private var videoHeight = 0
+    private var lastUserAgent = ""
     private var wasPlayingBeforeSuspend = false
-    private val audioTracks = ArrayList<MediaPlayer.TrackDescription>()
-    private val textTracks = ArrayList<MediaPlayer.TrackDescription>()
+
+    @Volatile
+    private var audioTracks: List<MediaPlayer.TrackDescription> = emptyList()
+
+    @Volatile
+    private var textTracks: List<MediaPlayer.TrackDescription> = emptyList()
 
     override fun attachViews(surfaceView: SurfaceView?, textureView: TextureView?) {
+        val changed = this.surfaceView !== surfaceView || this.textureView !== textureView
         this.surfaceView = surfaceView
         this.textureView = textureView
+        if (!changed) return
+
+        val mp = mediaPlayer ?: return
+        runCatching {
+            val vout = mp.vlcVout
+            if (vout.areViewsAttached()) {
+                vout.detachViews()
+            }
+            if (textureView != null) {
+                vout.setVideoView(textureView)
+            } else if (surfaceView != null) {
+                vout.setVideoView(surfaceView)
+            }
+            vout.attachViews { _, width, height, _, _, _, _ ->
+                if (width > 0 && height > 0) {
+                    videoWidth = width
+                    videoHeight = height
+                }
+            }
+        }
     }
 
     private fun ensurePlayer(options: JSONObject): MediaPlayer {
+        val ua = options.optString("user-agent").ifBlank { options.optString("userAgent") }
+        val existingMp = mediaPlayer
+        if (libVlc != null && existingMp != null && ua == lastUserAgent) {
+            runCatching { existingMp.stop() }
+            audioTracks = emptyList()
+            textTracks = emptyList()
+            return existingMp
+        }
         release()
+        lastUserAgent = ua
         val args = ArrayList<String>().apply {
-            add("--network-caching=1500")
-            add("--no-drop-late-frames")
-            add("--no-skip-frames")
+            add("--network-caching=2000")
+            add("--http-reconnect")
             add("--rtsp-tcp")
-            val ua = options.optString("user-agent").ifBlank { options.optString("userAgent") }
             if (ua.isNotBlank()) {
                 add("--http-user-agent=$ua")
             }
@@ -93,10 +129,12 @@ class VlcMediaPlayer(
     }
 
     private fun refreshTracks(mp: MediaPlayer) {
-        audioTracks.clear()
-        mp.audioTracks?.forEach { if (it.id != -1) audioTracks.add(it) }
-        textTracks.clear()
-        mp.spuTracks?.forEach { if (it.id != -1) textTracks.add(it) }
+        val aList = mp.audioTracks?.filter { it.id != -1 } ?: emptyList()
+        val tList = mp.spuTracks?.filter { it.id != -1 } ?: emptyList()
+        mainHandler.post {
+            audioTracks = aList
+            textTracks = tList
+        }
     }
 
     override fun play(url: String, options: JSONObject) {
@@ -108,7 +146,8 @@ class VlcMediaPlayer(
         val lib = libVlc ?: return
         val media = Media(lib, Uri.parse(url)).apply {
             setHWDecoderEnabled(true, false)
-            addOption(":network-caching=1500")
+            addOption(":network-caching=2000")
+            addOption(":http-reconnect")
             val referer = options.optString("referer").ifBlank { options.optString("referrer") }
             if (referer.isNotBlank()) {
                 addOption(":http-referrer=$referer")
@@ -121,9 +160,14 @@ class VlcMediaPlayer(
 
     override fun stop() {
         wasPlayingBeforeSuspend = false
-        runCatching { mediaPlayer?.stop() }
-        release()
-        listener.onStateChanged(playerId, MediaState.STATE_STOPPED)
+        audioTracks = emptyList()
+        textTracks = emptyList()
+        val mp = mediaPlayer
+        if (mp != null) {
+            runCatching { mp.stop() }
+        } else {
+            listener.onStateChanged(playerId, MediaState.STATE_STOPPED)
+        }
     }
 
     override fun pause() {
@@ -137,10 +181,8 @@ class VlcMediaPlayer(
     }
 
     override fun resume() {
-        runCatching {
-            mediaPlayer?.play()
-            listener.onStateChanged(playerId, MediaState.STATE_PLAYING)
-        }
+        val mp = mediaPlayer ?: return
+        runCatching { mp.play() }
     }
 
     override fun suspend(paused: Boolean) {
@@ -226,7 +268,7 @@ class VlcMediaPlayer(
         mediaPlayer = null
         runCatching { libVlc?.release() }
         libVlc = null
-        audioTracks.clear()
-        textTracks.clear()
+        audioTracks = emptyList()
+        textTracks = emptyList()
     }
 }

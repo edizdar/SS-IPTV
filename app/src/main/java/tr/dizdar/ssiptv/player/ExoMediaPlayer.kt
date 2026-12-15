@@ -17,8 +17,10 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.ui.SubtitleView
 import org.json.JSONObject
 
@@ -40,6 +42,7 @@ class ExoMediaPlayer(
     private var videoWidth = 0
     private var videoHeight = 0
     private var lastUrl = ""
+    private var lastHeaderKey = ""
     private var lastOptions = JSONObject()
     private var wasPlayingBeforeSuspend = false
 
@@ -58,6 +61,14 @@ class ExoMediaPlayer(
         }
     }
 
+    private fun headerKeyFor(options: JSONObject): String {
+        val userAgent = options.optString("user-agent").ifBlank {
+            options.optString("userAgent").ifBlank { "SS-IPTV/1.0 (Android)" }
+        }
+        val referer = options.optString("referer").ifBlank { options.optString("referrer") }
+        return "$userAgent|$referer"
+    }
+
     private fun buildPlayer(options: JSONObject): ExoPlayer {
         val headers = HashMap<String, String>()
         val userAgent = options.optString("user-agent").ifBlank {
@@ -71,16 +82,27 @@ class ExoMediaPlayer(
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(userAgent)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(15_000)
+            .setConnectTimeoutMs(20_000)
+            .setReadTimeoutMs(20_000)
         if (headers.isNotEmpty()) {
             httpFactory.setDefaultRequestProperties(headers)
         }
 
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                15_000, // minBufferMs
+                50_000, // maxBufferMs (cushion for low-bandwidth streams)
+                1_500,  // bufferForPlaybackMs
+                4_000   // bufferForPlaybackAfterRebufferMs
+            )
+            .build()
+
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(5))
 
         return ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
             .build().apply {
                 addListener(playerListener)
@@ -146,16 +168,24 @@ class ExoMediaPlayer(
     }
 
     override fun play(url: String, options: JSONObject) {
-        release()
+        val newKey = headerKeyFor(options)
+        if (player != null && newKey != lastHeaderKey) {
+            release()
+        } else {
+            player?.stop()
+            audioTrackGroups.clear()
+            textTrackGroups.clear()
+            subtitleView?.setCues(emptyList())
+        }
         lastUrl = url
         lastOptions = options
+        lastHeaderKey = newKey
         videoWidth = 0
         videoHeight = 0
         wasPlayingBeforeSuspend = false
 
         listener.onStateChanged(playerId, MediaState.STATE_CONNECTING)
-        val exo = buildPlayer(options)
-        player = exo
+        val exo = player ?: buildPlayer(options).also { player = it }
 
         val mediaItem = MediaItem.Builder()
             .setUri(Uri.parse(url))
@@ -168,7 +198,9 @@ class ExoMediaPlayer(
     override fun stop() {
         wasPlayingBeforeSuspend = false
         player?.stop()
-        release()
+        audioTrackGroups.clear()
+        textTrackGroups.clear()
+        subtitleView?.setCues(emptyList())
         listener.onStateChanged(playerId, MediaState.STATE_STOPPED)
     }
 
@@ -236,7 +268,7 @@ class ExoMediaPlayer(
             info.put("videoCodec", vf.sampleMimeType ?: "")
             info.put("width", vf.width)
             info.put("height", vf.height)
-            if (vf.frameRate.isFinite()) {
+            if (vf.frameRate > 0f && vf.frameRate.isFinite()) {
                 info.put("fps", vf.frameRate)
             }
         }

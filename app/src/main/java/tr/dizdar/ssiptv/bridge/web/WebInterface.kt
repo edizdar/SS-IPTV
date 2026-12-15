@@ -156,4 +156,17 @@ class WebInterface(private val context: Context) {
     fun setSubtitlesVisibility(visible: Boolean) {
         bridge.mediaController?.setSubtitlesVisibility(visible)
     }
+
+    @JavascriptInterface
+    fun openLocalPlaylist() {
+        bridge.openLocalPlaylist()
+    }
+
+    @JavascriptInterface
+    fun openAppMenu() {
+        bridge.openAppMenu()
+    }
+
+    @JavascriptInterface
+    fun getAppVersionInfo(): String = bridge.getAppVersionInfo()
 }

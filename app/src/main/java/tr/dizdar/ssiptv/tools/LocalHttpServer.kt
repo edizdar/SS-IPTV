@@ -16,10 +16,11 @@ import java.net.Socket
 
 /**
  * Lightweight local HTTP server on port 8977 (matching original CommunicationService)
- * to accept companion/remote service messages and forward them to the WebView bridge.
+ * and serving `/local.m3u` for user-loaded local IPTV playlists.
  */
 class LocalHttpServer(
     private val port: Int = 8977,
+    private val localM3uProvider: (() -> String?)? = null,
     private val onMessage: (String) -> Unit
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -70,6 +71,20 @@ class LocalHttpServer(
                 }
             }
 
+            val parts = requestLine.split(" ")
+            val method = parts.getOrNull(0).orEmpty()
+            val path = parts.getOrNull(1).orEmpty().substringBefore("?")
+
+            if (method.equals("GET", ignoreCase = true) && path == "/local.m3u") {
+                val m3uText = localM3uProvider?.invoke()
+                if (m3uText.isNullOrBlank()) {
+                    writeResponse(sock, "404 Not Found", "text/plain; charset=utf-8", "No local playlist loaded".toByteArray(Charsets.UTF_8))
+                } else {
+                    writeResponse(sock, "200 OK", "audio/x-mpegurl; charset=utf-8", m3uText.toByteArray(Charsets.UTF_8))
+                }
+                return
+            }
+
             val body = if (contentLength in 1..65536) {
                 val buf = ByteArray(contentLength)
                 var read = 0
@@ -88,20 +103,23 @@ class LocalHttpServer(
                 onMessage(payload)
             }
 
-            val json = """{"success":true,"result":"ok"}"""
-            val jsonBytes = json.toByteArray(Charsets.UTF_8)
-            val response = buildString {
-                append("HTTP/1.1 200 OK\r\n")
-                append("Content-Type: application/json\r\n")
-                append("Access-Control-Allow-Origin: *\r\n")
-                append("Content-Length: ${jsonBytes.size}\r\n")
-                append("Connection: close\r\n\r\n")
-            }
-            val out = sock.getOutputStream()
-            out.write(response.toByteArray(Charsets.US_ASCII))
-            out.write(jsonBytes)
-            out.flush()
+            val jsonBytes = """{"success":true,"result":"ok"}""".toByteArray(Charsets.UTF_8)
+            writeResponse(sock, "200 OK", "application/json", jsonBytes)
         }
+    }
+
+    private fun writeResponse(sock: Socket, status: String, contentType: String, bodyBytes: ByteArray) {
+        val headers = buildString {
+            append("HTTP/1.1 $status\r\n")
+            append("Content-Type: $contentType\r\n")
+            append("Access-Control-Allow-Origin: *\r\n")
+            append("Content-Length: ${bodyBytes.size}\r\n")
+            append("Connection: close\r\n\r\n")
+        }
+        val out = sock.getOutputStream()
+        out.write(headers.toByteArray(Charsets.US_ASCII))
+        out.write(bodyBytes)
+        out.flush()
     }
 
     fun stop() {

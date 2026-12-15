@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -19,6 +21,7 @@ import tr.dizdar.ssiptv.BuildConfig
 import tr.dizdar.ssiptv.R
 import tr.dizdar.ssiptv.player.EngineMode
 import tr.dizdar.ssiptv.player.MediaController
+import tr.dizdar.ssiptv.playlist.LocalPlaylistStore
 import tr.dizdar.ssiptv.update.UpdateChecker
 import tr.dizdar.ssiptv.update.UpdateResult
 
@@ -27,17 +30,29 @@ import tr.dizdar.ssiptv.update.UpdateResult
  * Does not alter SS IPTV's own multi-language web interface.
  */
 object AppMenuDialog {
+    private var activeDialog: AlertDialog? = null
+
+    fun dismissIfShowing() {
+        runCatching { activeDialog?.dismiss() }
+        activeDialog = null
+    }
 
     fun show(
         context: Context,
         scope: CoroutineScope,
+        playlistStore: LocalPlaylistStore,
+        onPickLocalPlaylist: () -> Unit,
+        onOpenLocalPlaylist: () -> Unit,
         onReloadUi: () -> Unit,
-        onClearCache: () -> Unit
+        onClearCache: () -> Unit,
+        focusKey: String? = null
     ) {
+        dismissIfShowing()
         val currentLang = AppLanguage.current(context)
         val isTr = currentLang == AppLanguage.TR
         val pad = (18 * context.resources.displayMetrics.density).toInt()
         val gap = (10 * context.resources.displayMetrics.density).toInt()
+        val focusTargets = HashMap<String, View>()
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -51,7 +66,7 @@ object AppMenuDialog {
         }
         val iconSize = (48 * context.resources.displayMetrics.density).toInt()
         val logo = ImageView(context).apply {
-            setImageResource(R.drawable.ic_launcher_foreground)
+            setImageResource(R.mipmap.ic_launcher)
             layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply {
                 marginEnd = gap
             }
@@ -84,16 +99,28 @@ object AppMenuDialog {
         var dialogRef: AlertDialog? = null
         for (lang in AppLanguage.entries) {
             val active = lang == currentLang
-            val btn = styledButton(context, lang.code, active).apply {
+            val key = "lang_${lang.code}"
+            val label = if (active) "✓ ${lang.code}" else lang.code
+            val btn = styledButton(context, label, active).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginEnd = gap / 2
                 }
                 setOnClickListener {
                     AppLanguage.save(context, lang)
                     dialogRef?.dismiss()
-                    show(context, scope, onReloadUi, onClearCache)
+                    show(
+                        context,
+                        scope,
+                        playlistStore,
+                        onPickLocalPlaylist,
+                        onOpenLocalPlaylist,
+                        onReloadUi,
+                        onClearCache,
+                        focusKey = key
+                    )
                 }
             }
+            focusTargets[key] = btn
             langRow.addView(btn)
         }
         root.addView(langRow)
@@ -101,14 +128,27 @@ object AppMenuDialog {
         // Player engine selector
         root.addView(sectionLabel(context, if (isTr) "Oynatıcı Motoru" else "Player Engine", gap))
         if (BuildConfig.HAS_VLC) {
+            root.addView(TextView(context).apply {
+                text = if (isTr) {
+                    "Oto mod en hızlı motoru otomatik seçer; sorunlu yayınlarda LibVLC'ye geçer."
+                } else {
+                    "Auto mode picks the fastest engine and switches to LibVLC on legacy codecs."
+                }
+                textSize = 11f
+                setTextColor(Color.parseColor("#94A3B8"))
+                setPadding(0, 0, 0, gap / 3)
+            })
             val currentMode = MediaController.getSavedEngineMode(context)
             val engineLabels = listOf(
                 EngineMode.AUTO_HYBRID to if (isTr) "Oto (ExoPlayer → LibVLC)" else "Auto (ExoPlayer → LibVLC)",
                 EngineMode.EXO_ONLY to "Media3 ExoPlayer",
                 EngineMode.VLC_ONLY to "LibVLC"
             )
-            for ((mode, label) in engineLabels) {
-                val btn = styledButton(context, label, mode == currentMode).apply {
+            for ((mode, rawLabel) in engineLabels) {
+                val active = mode == currentMode
+                val key = "engine_${mode.prefValue}"
+                val label = if (active) "✓ $rawLabel" else rawLabel
+                val btn = styledButton(context, label, active).apply {
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
@@ -116,18 +156,66 @@ object AppMenuDialog {
                     setOnClickListener {
                         MediaController.saveEngineMode(context, mode)
                         dialogRef?.dismiss()
-                        show(context, scope, onReloadUi, onClearCache)
+                        show(
+                            context,
+                            scope,
+                            playlistStore,
+                            onPickLocalPlaylist,
+                            onOpenLocalPlaylist,
+                            onReloadUi,
+                            onClearCache,
+                            focusKey = key
+                        )
                     }
                 }
+                focusTargets[key] = btn
                 root.addView(btn)
             }
         } else {
             root.addView(TextView(context).apply {
-                text = "Media3 ExoPlayer (Lite)"
+                text = "✓ Media3 ExoPlayer (Lite)"
                 textSize = 13f
                 setTextColor(Color.parseColor("#CBD5E1"))
                 setPadding(0, gap / 4, 0, gap / 2)
             })
+        }
+
+        // Local IPTV Playlist section
+        root.addView(sectionLabel(context, if (isTr) "Yerel IPTV Listesi (.m3u)" else "Local IPTV Playlist (.m3u)", gap))
+        val pickPlaylistBtn = styledButton(
+            context,
+            if (isTr) "Yerel M3U Listesi Seç" else "Select Local M3U Playlist",
+            false
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = gap / 2 }
+            setOnClickListener {
+                dialogRef?.dismiss()
+                onPickLocalPlaylist()
+            }
+        }
+        focusTargets["pick_m3u"] = pickPlaylistBtn
+        root.addView(pickPlaylistBtn)
+
+        if (playlistStore.hasPlaylist()) {
+            val count = playlistStore.getChannelCount()
+            val openPlaylistBtn = styledButton(
+                context,
+                if (isTr) "Yerel IPTV Listesini Aç ($count kanal)" else "Open Local IPTV List ($count channels)",
+                true
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = gap / 2 }
+                setOnClickListener {
+                    dialogRef?.dismiss()
+                    onOpenLocalPlaylist()
+                }
+            }
+            root.addView(openPlaylistBtn)
         }
 
         // Actions
@@ -225,11 +313,25 @@ object AppMenuDialog {
         }
         root.addView(clearCacheBtn)
 
-        val scroll = ScrollView(context).apply { addView(root) }
+        val scroll = ScrollView(context).apply {
+            isFocusable = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            addView(root)
+        }
         dialogRef = AlertDialog.Builder(context, R.style.Theme_SSIPTV_Dialog)
             .setView(scroll)
             .setNegativeButton(if (isTr) "Kapat" else "Close", null)
             .create()
+        activeDialog = dialogRef
+        dialogRef.setOnDismissListener {
+            if (activeDialog === dialogRef) activeDialog = null
+        }
+        dialogRef.setOnShowListener {
+            val target = focusKey?.let { focusTargets[it] }
+                ?: focusTargets["engine_${MediaController.getSavedEngineMode(context).prefValue}"]
+                ?: focusTargets["lang_${currentLang.code}"]
+            target?.requestFocus()
+        }
         dialogRef.show()
     }
 
@@ -247,9 +349,10 @@ object AppMenuDialog {
             text = label
             isAllCaps = false
             isFocusable = true
+            isFocusableInTouchMode = false
             setTextColor(Color.WHITE)
-            setBackgroundColor(
-                Color.parseColor(if (selected) "#0284C7" else "#1E293B")
+            setBackgroundResource(
+                if (selected) R.drawable.menu_btn_selected_bg else R.drawable.menu_btn_bg
             )
         }
 }

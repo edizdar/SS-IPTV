@@ -2,7 +2,6 @@
 <html>
 <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>SS IPTV</title>
     <style>
         html, body {
@@ -62,6 +61,17 @@
         #retry-btn:focus, #retry-btn:hover {
             background: #0ea5e9;
             border-color: #e0f2fe;
+        }
+        @media (max-height: 500px) {
+            #dizdar-quick-bar {
+                left: 12px !important;
+                bottom: 10px !important;
+                gap: 8px !important;
+            }
+            #dizdar-quick-bar button {
+                padding: 7px 11px !important;
+                font-size: 13px !important;
+            }
         }
     </style>
 </head>
@@ -126,7 +136,417 @@
                 });
             };
 
+            function autoSkipOnboarding() {
+                try {
+                    if (localStorage.getItem("ssiptv_dizdar_onboarded") === "1") return;
+                    var attempts = 0;
+                    var providerBackSent = false;
+
+                    function findClickableByText(candidates) {
+                        var nodes = document.querySelectorAll("button, a, div, span");
+                        for (var i = 0; i < nodes.length; i++) {
+                            var el = nodes[i];
+                            if (!el || el.offsetParent === null) continue;
+                            var txt = (el.textContent || "").trim();
+                            if (!txt || txt.length > 32) continue;
+                            for (var j = 0; j < candidates.length; j++) {
+                                if (txt.toLowerCase() === candidates[j].toLowerCase()) {
+                                    return el;
+                                }
+                            }
+                        }
+                        return null;
+                    }
+
+                    var timer = setInterval(function () {
+                        attempts++;
+                        if (attempts > 50) {
+                            clearInterval(timer);
+                            return;
+                        }
+                        try {
+                            var bodyText = (document.body && document.body.innerText) ? document.body.innerText : "";
+                            if (!bodyText || bodyText.length < 10) return;
+
+                            var isEula = bodyText.indexOf("End user license agreement") !== -1 ||
+                                         bodyText.indexOf("Lisans sözleşmesi") !== -1;
+                            if (isEula) {
+                                var agreeBtn = findClickableByText(["Agree", "Kabul Et", "Accept"]);
+                                if (agreeBtn) agreeBtn.click();
+                                return;
+                            }
+
+                            var isProvider = bodyText.indexOf("Provider selection") !== -1 ||
+                                             bodyText.indexOf("Sağlayıcı seçimi") !== -1;
+                            if (isProvider) {
+                                var skipBtn = findClickableByText(["Skip", "Atla"]);
+                                if (skipBtn) skipBtn.click();
+                                if (!providerBackSent && typeof window._ssiptv_androidTV_handler === "function") {
+                                    providerBackSent = true;
+                                    setTimeout(function () {
+                                        try {
+                                            var cur = (document.body && document.body.innerText) ? document.body.innerText : "";
+                                            if (cur.indexOf("Provider selection") !== -1 || cur.indexOf("Sağlayıcı seçimi") !== -1) {
+                                                window._ssiptv_androidTV_handler(JSON.stringify({
+                                                    type: "system",
+                                                    data: { type: "keyUp", key: "back" }
+                                                }));
+                                            }
+                                        } catch (e2) {}
+                                    }, 600);
+                                }
+                                return;
+                            }
+
+                            var isMain = bodyText.indexOf("The Main Screen") !== -1 ||
+                                         bodyText.indexOf("Ana Ekran") !== -1 ||
+                                         bodyText.indexOf("Open TV") !== -1 ||
+                                         bodyText.indexOf("TV'yi Aç") !== -1;
+                            if (isMain) {
+                                localStorage.setItem("ssiptv_dizdar_onboarded", "1");
+                                clearInterval(timer);
+                            }
+                        } catch (e1) {}
+                    }, 400);
+                } catch (e) {}
+            }
+
+            function patchOutdatedNewsAndHelp() {
+                try {
+                    var cachedInfo = null;
+                    var quickBarFocused = false;
+                    var quickBarIndex = 0;
+
+                    function getAppInfo(forceRefresh) {
+                        if (!forceRefresh && cachedInfo) return cachedInfo;
+                        try {
+                            if (window._ssiptv_androidTV && typeof window._ssiptv_androidTV.getAppVersionInfo === "function") {
+                                cachedInfo = JSON.parse(window._ssiptv_androidTV.getAppVersionInfo());
+                                return cachedInfo;
+                            }
+                        } catch (e) {}
+                        return { version: "1.1.0", edition: "Hybrid", hasVlc: true, localCount: 0 };
+                    }
+
+                    function findDeepestContainer(needle) {
+                        var nodes = document.querySelectorAll("div, section, article");
+                        var best = null;
+                        for (var i = 0; i < nodes.length; i++) {
+                            var el = nodes[i];
+                            if (!el || el.offsetParent === null) continue;
+                            var txt = el.textContent || "";
+                            if (txt.indexOf(needle) !== -1) {
+                                best = el;
+                            }
+                        }
+                        return best;
+                    }
+
+                    function updateQuickBarFocusStyles() {
+                        var lBtn = document.getElementById("dizdar-btn-local");
+                        var mBtn = document.getElementById("dizdar-btn-menu");
+                        if (!lBtn || !mBtn) return;
+                        var idleLocal = "background:rgba(15,23,42,0.88);color:#f8fafc;border:2px solid #38bdf8;border-radius:8px;padding:10px 16px;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,0.45);outline:none;transform:scale(1);";
+                        var idleMenu = "background:rgba(15,23,42,0.88);color:#f8fafc;border:2px solid #64748b;border-radius:8px;padding:10px 16px;font-size:15px;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,0.45);outline:none;transform:scale(1);";
+                        var activeStyle = "background:#0284c7;color:#ffffff;border:2.5px solid #ffffff;border-radius:8px;padding:10px 16px;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 0 18px rgba(56,189,248,0.85);outline:none;transform:scale(1.05);";
+
+                        lBtn.style.cssText = (quickBarFocused && quickBarIndex === 0) ? activeStyle : idleLocal;
+                        mBtn.style.cssText = (quickBarFocused && quickBarIndex === 1) ? activeStyle : idleMenu;
+                    }
+
+                    function ensureQuickBar(isMain, isTr, info) {
+                        var bar = document.getElementById("dizdar-quick-bar");
+                        if (!isMain) {
+                            quickBarFocused = false;
+                            if (bar) bar.style.display = "none";
+                            return;
+                        }
+                        if (!bar) {
+                            bar = document.createElement("div");
+                            bar.id = "dizdar-quick-bar";
+                            bar.style.cssText =
+                                "position:fixed;left:28px;bottom:24px;z-index:9990;display:flex;gap:12px;align-items:center;";
+
+                            var localBtn = document.createElement("button");
+                            localBtn.id = "dizdar-btn-local";
+                            localBtn.type = "button";
+                            localBtn.onclick = function () {
+                                quickBarFocused = false;
+                                updateQuickBarFocusStyles();
+                                if (window._ssiptv_androidTV && typeof window._ssiptv_androidTV.openLocalPlaylist === "function") {
+                                    window._ssiptv_androidTV.openLocalPlaylist();
+                                }
+                                cachedInfo = null;
+                            };
+
+                            var menuBtn = document.createElement("button");
+                            menuBtn.id = "dizdar-btn-menu";
+                            menuBtn.type = "button";
+                            menuBtn.onclick = function () {
+                                quickBarFocused = false;
+                                updateQuickBarFocusStyles();
+                                if (window._ssiptv_androidTV && typeof window._ssiptv_androidTV.openAppMenu === "function") {
+                                    window._ssiptv_androidTV.openAppMenu();
+                                }
+                                cachedInfo = null;
+                            };
+
+                            bar.appendChild(localBtn);
+                            bar.appendChild(menuBtn);
+                            document.body.appendChild(bar);
+                            updateQuickBarFocusStyles();
+                        }
+                        if (bar.style.display !== "flex") bar.style.display = "flex";
+                        var lBtn = document.getElementById("dizdar-btn-local");
+                        var mBtn = document.getElementById("dizdar-btn-menu");
+                        if (lBtn) {
+                            var countSuffix = info.localCount > 0 ? " (" + info.localCount + ")" : "";
+                            var nextLocal = isTr
+                                ? ("Yerel IPTV Listesi" + countSuffix)
+                                : ("Local IPTV Playlist" + countSuffix);
+                            if (lBtn.textContent !== nextLocal) lBtn.textContent = nextLocal;
+                        }
+                        if (mBtn) {
+                            var nextMenu = isTr ? "Oynatıcı & Bilgi" : "Player & Info";
+                            if (mBtn.textContent !== nextMenu) mBtn.textContent = nextMenu;
+                        }
+                    }
+
+                    window._dizdarRefreshInfo = function () {
+                        cachedInfo = null;
+                        applyPatch();
+                    };
+
+                    // Capture-phase D-pad navigation for TV remotes
+                    var suppressNextKeyUp = false;
+                    window.addEventListener("keyup", function (ev) {
+                        var kc = ev.keyCode || ev.which;
+                        if (suppressNextKeyUp && (kc === 13 || kc === 23 || kc === 32)) {
+                            suppressNextKeyUp = false;
+                            ev.preventDefault();
+                            ev.stopImmediatePropagation();
+                            return;
+                        }
+                        if (quickBarFocused && (kc === 37 || kc === 38 || kc === 39 || kc === 40 || kc === 13 || kc === 23 || kc === 32 || kc === 27)) {
+                            ev.preventDefault();
+                            ev.stopImmediatePropagation();
+                        }
+                    }, true);
+
+                    window.addEventListener("keydown", function (ev) {
+                        var bar = document.getElementById("dizdar-quick-bar");
+                        if (!bar || bar.style.display === "none") {
+                            quickBarFocused = false;
+                            return;
+                        }
+                        var kc = ev.keyCode || ev.which;
+
+                        if (quickBarFocused) {
+                            if (kc === 37 || kc === 39) { // Left / Right
+                                ev.preventDefault();
+                                ev.stopImmediatePropagation();
+                                quickBarIndex = quickBarIndex === 0 ? 1 : 0;
+                                updateQuickBarFocusStyles();
+                                return;
+                            }
+                            if (kc === 13 || kc === 23 || kc === 32) { // Enter / DPAD_CENTER / Space
+                                ev.preventDefault();
+                                ev.stopImmediatePropagation();
+                                suppressNextKeyUp = true;
+                                var targetBtn = document.getElementById(quickBarIndex === 0 ? "dizdar-btn-local" : "dizdar-btn-menu");
+                                if (targetBtn) targetBtn.click();
+                                return;
+                            }
+                            if (kc === 38 || kc === 27) { // Up / Escape -> return focus to SS IPTV tiles
+                                ev.preventDefault();
+                                ev.stopImmediatePropagation();
+                                quickBarFocused = false;
+                                updateQuickBarFocusStyles();
+                                return;
+                            }
+                            if (kc === 40) { // Keep focus inside quick bar on Down
+                                ev.preventDefault();
+                                ev.stopImmediatePropagation();
+                                return;
+                            }
+                            return;
+                        }
+
+                        if (kc === 40) { // ArrowDown: if tv.js does not move focus downward, focus quick bar
+                            var beforeActive = document.activeElement;
+                            var beforeSelected = "";
+                            var sel = document.querySelector(".focus, .focused, .selected, [class*='focus'], [class*='active']");
+                            if (sel) {
+                                var r1 = sel.getBoundingClientRect();
+                                beforeSelected = Math.round(r1.top) + ":" + Math.round(r1.left) + ":" + (sel.textContent || "").trim().slice(0, 32);
+                            }
+
+                            setTimeout(function () {
+                                var barNow = document.getElementById("dizdar-quick-bar");
+                                if (!barNow || barNow.style.display === "none") return;
+                                var afterSelected = "";
+                                var selAfter = document.querySelector(".focus, .focused, .selected, [class*='focus'], [class*='active']");
+                                if (selAfter) {
+                                    var r2 = selAfter.getBoundingClientRect();
+                                    afterSelected = Math.round(r2.top) + ":" + Math.round(r2.left) + ":" + (selAfter.textContent || "").trim().slice(0, 32);
+                                }
+                                var afterActive = document.activeElement;
+
+                                if (beforeSelected === afterSelected && beforeActive === afterActive) {
+                                    quickBarFocused = true;
+                                    quickBarIndex = 0;
+                                    updateQuickBarFocusStyles();
+                                } else if (sel && selAfter) {
+                                    var dy = selAfter.getBoundingClientRect().top - sel.getBoundingClientRect().top;
+                                    if (dy <= 5) {
+                                        quickBarFocused = true;
+                                        quickBarIndex = 0;
+                                        updateQuickBarFocusStyles();
+                                    }
+                                }
+                            }, 80);
+                        }
+                    }, true);
+
+                    var patchTimer = null;
+                    var isPatching = false;
+
+                    function applyPatch() {
+                        if (isPatching) return;
+                        isPatching = true;
+                        try {
+                            var bodyText = (document.body && document.body.innerText) ? document.body.innerText : "";
+                            if (!bodyText) return;
+                            var info = getAppInfo(false);
+                            var isTr = (bodyText.indexOf("Son Haberler") !== -1 ||
+                                        bodyText.indexOf("Ana Ekran") !== -1 ||
+                                        bodyText.indexOf("TV'yi Aç") !== -1 ||
+                                        bodyText.indexOf("Yardım") !== -1 ||
+                                        bodyText.indexOf("İlk başlangıçta") !== -1) ||
+                                       (bodyText.indexOf("Latest News") === -1 &&
+                                        bodyText.indexOf("The Main Screen") === -1 &&
+                                        bodyText.indexOf("Help") === -1 &&
+                                        info.lang === "TR");
+
+                            var hasMainTile = bodyText.indexOf("The Main Screen") !== -1 ||
+                                              bodyText.indexOf("Ana Ekran") !== -1 ||
+                                              bodyText.indexOf("Open TV") !== -1 ||
+                                              bodyText.indexOf("TV'yi Aç") !== -1 ||
+                                              document.querySelectorAll("[class*='tile'], [class*='card']").length > 0;
+                            var hasSubScreen = bodyText.indexOf("Son Haberler") !== -1 ||
+                                               bodyText.indexOf("Latest News") !== -1 ||
+                                               bodyText.indexOf("Yardım") !== -1 ||
+                                               bodyText.indexOf("Help") !== -1 ||
+                                               bodyText.indexOf("Provider selection") !== -1 ||
+                                               bodyText.indexOf("End user license") !== -1 ||
+                                               bodyText.indexOf("General") !== -1 && bodyText.indexOf("Content") !== -1;
+                            var isMain = hasMainTile && !hasSubScreen;
+                            ensureQuickBar(isMain, isTr, info);
+
+                            // 1. Replace outdated 2015 News (Envelope icon)
+                            if (bodyText.indexOf("LG Smart TV Apps Contest 2012") !== -1 ||
+                                bodyText.indexOf("09/05/2015") !== -1) {
+                                var newsBox = findDeepestContainer("LG Smart TV Apps Contest 2012") ||
+                                              findDeepestContainer("09/05/2015");
+                                if (newsBox && !newsBox.getAttribute("data-dizdar-patched")) {
+                                    newsBox.setAttribute("data-dizdar-patched", "1");
+                                    newsBox.style.overflowY = "auto";
+                                    newsBox.innerHTML = isTr
+                                        ? '<div style="font-size:14px;line-height:1.34;color:#1e293b;">' +
+                                          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+                                          '<strong style="font-size:18px;color:#0f172a;">SS IPTV — ' + info.edition + ' v' + info.version + '</strong>' +
+                                          '<span style="font-size:13px;color:#475569;">15/12/2026</span></div>' +
+                                          '<p style="margin:0 0 8px 0;">Orijinal SS IPTV arayüzü ve çoklu dil desteği korunarak modern Android cihazlar için güncellendi.</p>' +
+                                          '<ul style="margin:0 0 8px 18px;padding:0;">' +
+                                          '<li style="margin-bottom:4px;"><strong>Desteklenen Cihazlar:</strong> Android 5.0–16+ (API 21–36) • Android TV, Google TV, TV Box, Telefon ve Tablet (64-bit arm64-v8a &amp; 32-bit armeabi-v7a).</li>' +
+                                          '<li style="margin-bottom:4px;"><strong>Sürümler:</strong> <em>Hybrid</em> (Media3 ExoPlayer 1.5.1 + LibVLC 3.6.0) ve hafif <em>Lite</em> (ExoPlayer).</li>' +
+                                          '<li><strong>Yerel M3U:</strong> Ana Ekrandaki <em>Yerel IPTV Listesi</em> düğmesiyle veya <code>http://127.0.0.1:8977/local.m3u</code> ile yükleyin.</li>' +
+                                          '</ul>' +
+                                          '<p style="margin:0;color:#0f172a;"><strong>Geliştirici:</strong> Erol Dizdar • https://www.eroldizdar.tr<br/><strong>GitHub:</strong> https://github.com/edizdar/SS-IPTV</p></div>'
+                                        : '<div style="font-size:14px;line-height:1.34;color:#1e293b;">' +
+                                          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+                                          '<strong style="font-size:18px;color:#0f172a;">SS IPTV — ' + info.edition + ' v' + info.version + '</strong>' +
+                                          '<span style="font-size:13px;color:#475569;">15/12/2026</span></div>' +
+                                          '<p style="margin:0 0 8px 0;">Modernized for Android &amp; Android TV while preserving the original SS IPTV interface and multi-language support.</p>' +
+                                          '<ul style="margin:0 0 8px 18px;padding:0;">' +
+                                          '<li style="margin-bottom:4px;"><strong>Supported Devices:</strong> Android 5.0–16+ (API 21–36) • Android TV, Google TV, TV Box, Phone &amp; Tablet (64-bit arm64-v8a &amp; 32-bit armeabi-v7a).</li>' +
+                                          '<li style="margin-bottom:4px;"><strong>Editions:</strong> <em>Hybrid</em> (Media3 ExoPlayer 1.5.1 + LibVLC 3.6.0) and lightweight <em>Lite</em> (ExoPlayer).</li>' +
+                                          '<li><strong>Local M3U:</strong> Use <em>Local IPTV Playlist</em> on the Main Screen or <code>http://127.0.0.1:8977/local.m3u</code>.</li>' +
+                                          '</ul>' +
+                                          '<p style="margin:0;color:#0f172a;"><strong>Developer:</strong> Erol Dizdar • https://www.eroldizdar.tr<br/><strong>GitHub:</strong> https://github.com/edizdar/SS-IPTV</p></div>';
+                                }
+                            }
+
+                            // 2. Replace "How to start?" (Nasıl Başlamalı?) and "Contacts" (İletişim) in Help (?) cleanly without overlap
+                            if (bodyText.indexOf("İlk başlangıçta SS IPTV") !== -1 ||
+                                bodyText.indexOf("At the first start SS IPTV") !== -1) {
+                                var startBox = findDeepestContainer("İlk başlangıçta SS IPTV") ||
+                                               findDeepestContainer("At the first start SS IPTV");
+                                if (startBox && !startBox.getAttribute("data-dizdar-patched")) {
+                                    startBox.setAttribute("data-dizdar-patched", "1");
+                                    startBox.style.overflowY = "auto";
+                                    startBox.innerHTML = isTr
+                                        ? '<div style="font-size:15px;line-height:1.35;color:#1e293b;">' +
+                                          '<p style="margin:0 0 6px 0;color:#0f172a;"><strong>SS IPTV ' + info.edition + ' v' + info.version + ' — Başlangıç ve Desteklenen Cihazlar</strong></p>' +
+                                          '<p style="margin:0 0 6px 0;"><strong>1. Kanal Listesi:</strong> Ana Ekrandaki <em>Yerel IPTV Listesi</em> düğmesiyle <code>.m3u/.m3u8</code> açabilir, <code>http://127.0.0.1:8977/local.m3u</code> ekleyebilir veya eşleştirme kodunu kullanabilirsiniz.</p>' +
+                                          '<p style="margin:0 0 6px 0;"><strong>2. Cihazlar:</strong> Android 5.0–16+ (API 21–36) Android TV, Google TV, TV Box, telefon ve tabletler (<code>arm64-v8a</code> &amp; <code>armeabi-v7a</code>). Hybrid tüm eski/yeni kodekleri destekler.</p>' +
+                                          '<p style="margin:0;color:#0f172a;"><strong>Geliştirici:</strong> Erol Dizdar • https://www.eroldizdar.tr<br/><strong>GitHub:</strong> https://github.com/edizdar/SS-IPTV</p></div>'
+                                        : '<div style="font-size:15px;line-height:1.35;color:#1e293b;">' +
+                                          '<p style="margin:0 0 6px 0;color:#0f172a;"><strong>SS IPTV ' + info.edition + ' v' + info.version + ' — Quick Start &amp; Supported Devices</strong></p>' +
+                                          '<p style="margin:0 0 6px 0;"><strong>1. Playlists:</strong> Use <em>Local IPTV Playlist</em> on the Main Screen for local <code>.m3u/.m3u8</code> files, add <code>http://127.0.0.1:8977/local.m3u</code>, or use your pairing code.</p>' +
+                                          '<p style="margin:0 0 6px 0;"><strong>2. Devices:</strong> Android 5.0–16+ (API 21–36) Android TV, Google TV, TV Box, phone &amp; tablet (<code>arm64-v8a</code> &amp; <code>armeabi-v7a</code>). Hybrid supports legacy &amp; modern codecs.</p>' +
+                                          '<p style="margin:0;color:#0f172a;"><strong>Developer:</strong> Erol Dizdar • https://www.eroldizdar.tr<br/><strong>GitHub:</strong> https://github.com/edizdar/SS-IPTV</p></div>';
+                                }
+                            }
+
+                            if (bodyText.indexOf("support@ss-iptv.com") !== -1) {
+                                var helpBox = findDeepestContainer("support@ss-iptv.com");
+                                if (helpBox && !helpBox.getAttribute("data-dizdar-patched")) {
+                                    helpBox.setAttribute("data-dizdar-patched", "1");
+                                    helpBox.style.overflowY = "auto";
+                                    helpBox.innerHTML = isTr
+                                        ? '<p style="margin:0 0 12px 0;line-height:1.5;color:#0f172a;"><strong>SS IPTV ' + info.edition + ' v' + info.version + '</strong></p>' +
+                                          '<p style="margin:0 0 12px 0;line-height:1.5;color:#1e293b;"><strong>Desteklenen Cihazlar:</strong> Android 5.0–16+ (Android TV, Google TV, TV Box, Telefon/Tablet • arm64-v8a &amp; armeabi-v7a).</p>' +
+                                          '<p style="margin:0;line-height:1.5;color:#0f172a;"><strong>Geliştirici:</strong> Erol Dizdar<br/><strong>Web:</strong> https://www.eroldizdar.tr<br/><strong>GitHub:</strong> https://github.com/edizdar/SS-IPTV</p>'
+                                        : '<p style="margin:0 0 12px 0;line-height:1.5;color:#0f172a;"><strong>SS IPTV ' + info.edition + ' v' + info.version + '</strong></p>' +
+                                          '<p style="margin:0 0 12px 0;line-height:1.5;color:#1e293b;"><strong>Supported Devices:</strong> Android 5.0–16+ (Android TV, Google TV, TV Box, Phone/Tablet • arm64-v8a &amp; armeabi-v7a).</p>' +
+                                          '<p style="margin:0;line-height:1.5;color:#0f172a;"><strong>Developer:</strong> Erol Dizdar<br/><strong>Web:</strong> https://www.eroldizdar.tr<br/><strong>GitHub:</strong> https://github.com/edizdar/SS-IPTV</p>';
+                                }
+                            }
+                        } catch (e2) {
+                        } finally {
+                            isPatching = false;
+                        }
+                    }
+
+                    var observer = new MutationObserver(function (mutations) {
+                        if (isPatching) return;
+                        var quick = false;
+                        for (var m = 0; m < mutations.length; m++) {
+                            var txt = (mutations[m].target && mutations[m].target.textContent) ? mutations[m].target.textContent : "";
+                            if (txt.indexOf("09/05/2015") !== -1 ||
+                                txt.indexOf("İlk başlangıçta SS IPTV") !== -1 ||
+                                txt.indexOf("At the first start SS IPTV") !== -1 ||
+                                txt.indexOf("support@ss-iptv.com") !== -1) {
+                                quick = true;
+                                break;
+                            }
+                        }
+                        if (quick) {
+                            if (patchTimer) clearTimeout(patchTimer);
+                            applyPatch();
+                            return;
+                        }
+                        if (patchTimer) clearTimeout(patchTimer);
+                        patchTimer = setTimeout(applyPatch, 250);
+                    });
+                    observer.observe(document.body, { childList: true, subtree: true });
+                } catch (e) {}
+            }
+
             window.reloadBootstrap();
+            autoSkipOnboarding();
+            patchOutdatedNewsAndHelp();
         })();
     </script>
 </body>

@@ -11,6 +11,7 @@ import tr.dizdar.ssiptv.bridge.DeviceInfoProvider
 import tr.dizdar.ssiptv.player.EngineMode
 import tr.dizdar.ssiptv.player.MediaController
 import tr.dizdar.ssiptv.player.MediaState
+import tr.dizdar.ssiptv.playlist.M3uParser
 import tr.dizdar.ssiptv.update.VersionComparator
 
 class BridgeAndUtilsTest {
@@ -97,5 +98,31 @@ class BridgeAndUtilsTest {
         assertTrue(MediaController.resolveUseVlc(true, EngineMode.AUTO_HYBRID, "native"))
         assertTrue(MediaController.resolveUseVlc(true, EngineMode.VLC_ONLY, "exo"))
         assertFalse(MediaController.resolveUseVlc(true, EngineMode.EXO_ONLY, "vlc"))
+    }
+
+    @Test
+    fun m3uParser_parsesChannelsAndGroupsProperly() {
+        val sample = "#EXTM3U\r\n" +
+            "#EXTINF:-1 group-title=\"Ulusal\",TRT 1 HD\r\n" +
+            "https://example.com/trt1.m3u8\r\n" +
+            "\r\n" +
+            "#EXTINF:-1,Haber Global\r\n" +
+            "http://example.com/haberglobal.ts\r\n" +
+            "# Comment line\r\n" +
+            "rtsp://example.com/live\r\n"
+
+        val channels = M3uParser.parse(sample)
+        assertEquals(3, channels.size)
+        assertEquals("TRT 1 HD", channels[0].name)
+        assertEquals("Ulusal", channels[0].group)
+        assertEquals("https://example.com/trt1.m3u8", channels[0].url)
+
+        assertEquals("Haber Global", channels[1].name)
+        assertEquals("", channels[1].group)
+        assertEquals("http://example.com/haberglobal.ts", channels[1].url)
+
+        assertEquals("Channel 3", channels[2].name)
+        assertEquals("rtsp://example.com/live", channels[2].url)
+        assertTrue(M3uParser.parse("").isEmpty())
     }
 }

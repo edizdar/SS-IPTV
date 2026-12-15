@@ -63,6 +63,10 @@ class ApplicationBridge private constructor() {
     private var activityRef: WeakReference<Activity>? = null
     private var webViewRef: WeakReference<WebView>? = null
     private var deviceInfo: DeviceInfoProvider? = null
+    private var onOpenLocalPlaylist: (() -> Unit)? = null
+    private var onOpenAppMenu: (() -> Unit)? = null
+    private var appVersionInfoProvider: (() -> String)? = null
+    private var onLocalMediaState: ((String, Int, String) -> Unit)? = null
     var mediaController: MediaController? = null
         private set
 
@@ -75,10 +79,18 @@ class ApplicationBridge private constructor() {
         surfaceView: SurfaceView,
         textureView: TextureView,
         subtitleView: SubtitleView,
-        videoHolder: FrameLayout
+        videoHolder: FrameLayout,
+        onOpenLocalPlaylist: (() -> Unit)? = null,
+        onOpenAppMenu: (() -> Unit)? = null,
+        appVersionInfoProvider: (() -> String)? = null,
+        onLocalMediaState: ((String, Int, String) -> Unit)? = null
     ) {
         activityRef = WeakReference(activity)
         webViewRef = WeakReference(webView)
+        this.onOpenLocalPlaylist = onOpenLocalPlaylist
+        this.onOpenAppMenu = onOpenAppMenu
+        this.appVersionInfoProvider = appVersionInfoProvider
+        this.onLocalMediaState = onLocalMediaState
         ready = false
         deviceInfo = DeviceInfoProvider(activity.applicationContext)
 
@@ -91,6 +103,9 @@ class ApplicationBridge private constructor() {
             videoHolder = videoHolder,
             listener = object : MediaListener {
                 override fun onStateChanged(playerId: String, state: Int, details: String) {
+                    mainHandler.post {
+                        this@ApplicationBridge.onLocalMediaState?.invoke(playerId, state, details)
+                    }
                     val data = JSONObject().apply {
                         put("type", "state")
                         put("player", playerId)
@@ -215,9 +230,23 @@ class ApplicationBridge private constructor() {
         mediaController?.suspend(paused)
     }
 
+    fun openLocalPlaylist() {
+        mainHandler.post { onOpenLocalPlaylist?.invoke() }
+    }
+
+    fun openAppMenu() {
+        mainHandler.post { onOpenAppMenu?.invoke() }
+    }
+
+    fun getAppVersionInfo(): String = appVersionInfoProvider?.invoke() ?: "{}"
+
     fun destroy() {
         mediaController?.release()
         mediaController = null
+        onOpenLocalPlaylist = null
+        onOpenAppMenu = null
+        appVersionInfoProvider = null
+        onLocalMediaState = null
         webViewRef = null
         activityRef = null
         ready = false
