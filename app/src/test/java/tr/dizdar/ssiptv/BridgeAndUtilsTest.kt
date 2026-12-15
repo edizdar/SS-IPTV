@@ -1,0 +1,101 @@
+package tr.dizdar.ssiptv
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import tr.dizdar.ssiptv.bridge.ApplicationBridge
+import tr.dizdar.ssiptv.bridge.DeviceInfoProvider
+import tr.dizdar.ssiptv.player.EngineMode
+import tr.dizdar.ssiptv.player.MediaController
+import tr.dizdar.ssiptv.player.MediaState
+import tr.dizdar.ssiptv.update.VersionComparator
+
+class BridgeAndUtilsTest {
+
+    @Test
+    fun escapeJsString_handlesSpecialCharacters() {
+        val raw = "a\\b'c\nd\re\tf"
+        val escaped = ApplicationBridge.escapeJsString(raw)
+        assertEquals("a\\\\b\\'c\\nd\\re\\tf", escaped)
+    }
+
+    @Test
+    fun buildEventJson_formatsEnvelopeCorrectly() {
+        val data = JSONObject().apply {
+            put("type", "keyUp")
+            put("key", "back")
+        }
+        val parsed = JSONObject(ApplicationBridge.buildEventJson("system", data))
+        assertEquals("system", parsed.getString("type"))
+        assertEquals("keyUp", parsed.getJSONObject("data").getString("type"))
+        assertEquals("back", parsed.getJSONObject("data").getString("key"))
+    }
+
+    @Test
+    fun mediaState_matchesOriginalApkConstants() {
+        assertEquals(0, MediaState.STATE_STOPPED)
+        assertEquals(1, MediaState.STATE_PLAYING)
+        assertEquals(2, MediaState.STATE_PAUSED)
+        assertEquals(3, MediaState.STATE_CONNECTING)
+        assertEquals(4, MediaState.STATE_BUFFERING)
+        assertEquals(5, MediaState.STATE_FINISHED)
+        assertEquals(6, MediaState.STATE_ERROR)
+        assertEquals(7, MediaState.STATE_SUBTITLE)
+        assertEquals(8, MediaState.STATE_INFO)
+    }
+
+    @Test
+    fun deviceInfo_pseudoMacAndFormatValidation() {
+        assertEquals("", DeviceInfoProvider.formatMacBytes(byteArrayOf(2, 0, 0, 0, 0, 0)))
+        assertEquals("", DeviceInfoProvider.formatMacBytes(byteArrayOf(0, 0, 0, 0, 0, 0)))
+        assertEquals(
+            "aa:bb:cc:dd:ee:ff",
+            DeviceInfoProvider.formatMacBytes(
+                byteArrayOf(0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte(), 0xDD.toByte(), 0xEE.toByte(), 0xFF.toByte())
+            )
+        )
+
+        val mac1 = DeviceInfoProvider.buildPseudoMac("seed-1")
+        val mac2 = DeviceInfoProvider.buildPseudoMac("seed-1")
+        val mac3 = DeviceInfoProvider.buildPseudoMac("seed-2")
+        assertEquals(mac1, mac2)
+        assertNotEquals(mac1, mac3)
+        assertTrue(mac1.matches(Regex("^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")))
+    }
+
+    @Test
+    fun versionComparator_comparesSemverProperly() {
+        assertTrue(VersionComparator.isNewer("v1.0.1", "1.0.0"))
+        assertTrue(VersionComparator.isNewer("1.2.0", "1.1.9"))
+        assertFalse(VersionComparator.isNewer("v1.0.0", "1.0.0"))
+        assertFalse(VersionComparator.isNewer("0.9.9", "1.0.0"))
+    }
+
+    @Test
+    fun engineMode_parsesPreferencesSafely() {
+        assertEquals(EngineMode.AUTO_HYBRID, EngineMode.fromPref("auto"))
+        assertEquals(EngineMode.EXO_ONLY, EngineMode.fromPref("exo"))
+        assertEquals(EngineMode.VLC_ONLY, EngineMode.fromPref("vlc"))
+        assertEquals(EngineMode.AUTO_HYBRID, EngineMode.fromPref("unknown"))
+        assertEquals(EngineMode.AUTO_HYBRID, EngineMode.fromPref(null))
+    }
+
+    @Test
+    fun resolveUseVlc_respectsFlavorAndMode() {
+        // Lite flavor (hasVlc = false) never uses VLC regardless of mode or JS request
+        assertFalse(MediaController.resolveUseVlc(false, EngineMode.AUTO_HYBRID, "vlc"))
+        assertFalse(MediaController.resolveUseVlc(false, EngineMode.VLC_ONLY, "exo"))
+        assertFalse(MediaController.resolveUseVlc(false, EngineMode.EXO_ONLY, "native"))
+
+        // Hybrid flavor (hasVlc = true)
+        assertFalse(MediaController.resolveUseVlc(true, EngineMode.AUTO_HYBRID, ""))
+        assertFalse(MediaController.resolveUseVlc(true, EngineMode.AUTO_HYBRID, "exo"))
+        assertTrue(MediaController.resolveUseVlc(true, EngineMode.AUTO_HYBRID, "vlc"))
+        assertTrue(MediaController.resolveUseVlc(true, EngineMode.AUTO_HYBRID, "native"))
+        assertTrue(MediaController.resolveUseVlc(true, EngineMode.VLC_ONLY, "exo"))
+        assertFalse(MediaController.resolveUseVlc(true, EngineMode.EXO_ONLY, "vlc"))
+    }
+}

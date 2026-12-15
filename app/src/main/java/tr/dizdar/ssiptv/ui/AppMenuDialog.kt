@@ -1,0 +1,255 @@
+package tr.dizdar.ssiptv.ui
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.view.Gravity
+import android.widget.Button
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import tr.dizdar.ssiptv.BuildConfig
+import tr.dizdar.ssiptv.R
+import tr.dizdar.ssiptv.player.EngineMode
+import tr.dizdar.ssiptv.player.MediaController
+import tr.dizdar.ssiptv.update.UpdateChecker
+import tr.dizdar.ssiptv.update.UpdateResult
+
+/**
+ * Responsive, TV D-pad + touch friendly settings & about dialog.
+ * Does not alter SS IPTV's own multi-language web interface.
+ */
+object AppMenuDialog {
+
+    fun show(
+        context: Context,
+        scope: CoroutineScope,
+        onReloadUi: () -> Unit,
+        onClearCache: () -> Unit
+    ) {
+        val currentLang = AppLanguage.current(context)
+        val isTr = currentLang == AppLanguage.TR
+        val pad = (18 * context.resources.displayMetrics.density).toInt()
+        val gap = (10 * context.resources.displayMetrics.density).toInt()
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+
+        // Header with Logo + Title + Version
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val iconSize = (48 * context.resources.displayMetrics.density).toInt()
+        val logo = ImageView(context).apply {
+            setImageResource(R.drawable.ic_launcher_foreground)
+            layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply {
+                marginEnd = gap
+            }
+        }
+        val titleCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        titleCol.addView(TextView(context).apply {
+            text = "SS IPTV ${BuildConfig.EDITION_NAME}  v${BuildConfig.VERSION_NAME}"
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#F8FAFC"))
+        })
+        titleCol.addView(TextView(context).apply {
+            text = if (isTr) {
+                "Geliştirici: Erol Dizdar • https://www.eroldizdar.tr"
+            } else {
+                "Developer: Erol Dizdar • https://www.eroldizdar.tr"
+            }
+            textSize = 12f
+            setTextColor(Color.parseColor("#94A3B8"))
+        })
+        header.addView(logo)
+        header.addView(titleCol)
+        root.addView(header)
+
+        // Language switcher (strictly TR / EN)
+        root.addView(sectionLabel(context, if (isTr) "Menü Dili" else "Menu Language", gap))
+        val langRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        var dialogRef: AlertDialog? = null
+        for (lang in AppLanguage.entries) {
+            val active = lang == currentLang
+            val btn = styledButton(context, lang.code, active).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = gap / 2
+                }
+                setOnClickListener {
+                    AppLanguage.save(context, lang)
+                    dialogRef?.dismiss()
+                    show(context, scope, onReloadUi, onClearCache)
+                }
+            }
+            langRow.addView(btn)
+        }
+        root.addView(langRow)
+
+        // Player engine selector
+        root.addView(sectionLabel(context, if (isTr) "Oynatıcı Motoru" else "Player Engine", gap))
+        if (BuildConfig.HAS_VLC) {
+            val currentMode = MediaController.getSavedEngineMode(context)
+            val engineLabels = listOf(
+                EngineMode.AUTO_HYBRID to if (isTr) "Oto (ExoPlayer → LibVLC)" else "Auto (ExoPlayer → LibVLC)",
+                EngineMode.EXO_ONLY to "Media3 ExoPlayer",
+                EngineMode.VLC_ONLY to "LibVLC"
+            )
+            for ((mode, label) in engineLabels) {
+                val btn = styledButton(context, label, mode == currentMode).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = gap / 2 }
+                    setOnClickListener {
+                        MediaController.saveEngineMode(context, mode)
+                        dialogRef?.dismiss()
+                        show(context, scope, onReloadUi, onClearCache)
+                    }
+                }
+                root.addView(btn)
+            }
+        } else {
+            root.addView(TextView(context).apply {
+                text = "Media3 ExoPlayer (Lite)"
+                textSize = 13f
+                setTextColor(Color.parseColor("#CBD5E1"))
+                setPadding(0, gap / 4, 0, gap / 2)
+            })
+        }
+
+        // Actions
+        root.addView(sectionLabel(context, if (isTr) "Araçlar" else "Tools", gap))
+
+        val statusText = TextView(context).apply {
+            textSize = 12f
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setPadding(0, gap / 2, 0, gap / 2)
+        }
+
+        val checkUpdateBtn = styledButton(
+            context,
+            if (isTr) "Güncellemeleri Kontrol Et" else "Check for Updates",
+            false
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = gap / 2 }
+            setOnClickListener {
+                statusText.text = if (isTr) "Kontrol ediliyor..." else "Checking..."
+                scope.launch(Dispatchers.Main) {
+                    val res = UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
+                    if (dialogRef?.isShowing != true) return@launch
+                    when (res) {
+                        is UpdateResult.UpdateAvailable -> {
+                            statusText.text = if (isTr) {
+                                "Yeni sürüm mevcut: ${res.version}\n${res.notes}"
+                            } else {
+                                "New version available: ${res.version}\n${res.notes}"
+                            }
+                            text = if (isTr) "İndir (${res.version})" else "Download (${res.version})"
+                            setOnClickListener {
+                                val opened = runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(res.downloadUrl))
+                                    )
+                                }.isSuccess
+                                if (!opened) {
+                                    statusText.text = res.downloadUrl
+                                }
+                            }
+                        }
+                        is UpdateResult.UpToDate -> {
+                            statusText.text = if (isTr) {
+                                "Uygulama güncel (v${res.currentVersion})."
+                            } else {
+                                "App is up to date (v${res.currentVersion})."
+                            }
+                        }
+                        UpdateResult.Unavailable -> {
+                            statusText.text = if (isTr) {
+                                "Güncelleme sunucusuna ulaşılamadı."
+                            } else {
+                                "Update server unreachable."
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        root.addView(checkUpdateBtn)
+        root.addView(statusText)
+
+        val reloadBtn = styledButton(
+            context,
+            if (isTr) "Arayüzü Yenile" else "Reload Interface",
+            false
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = gap / 2 }
+            setOnClickListener {
+                dialogRef?.dismiss()
+                onReloadUi()
+            }
+        }
+        root.addView(reloadBtn)
+
+        val clearCacheBtn = styledButton(
+            context,
+            if (isTr) "Önbelleği Temizle" else "Clear Cache",
+            false
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = gap / 2 }
+            setOnClickListener {
+                onClearCache()
+                statusText.text = if (isTr) "Önbellek temizlendi." else "Cache cleared."
+            }
+        }
+        root.addView(clearCacheBtn)
+
+        val scroll = ScrollView(context).apply { addView(root) }
+        dialogRef = AlertDialog.Builder(context, R.style.Theme_SSIPTV_Dialog)
+            .setView(scroll)
+            .setNegativeButton(if (isTr) "Kapat" else "Close", null)
+            .create()
+        dialogRef.show()
+    }
+
+    private fun sectionLabel(context: Context, label: String, gap: Int): TextView =
+        TextView(context).apply {
+            text = label
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#38BDF8"))
+            setPadding(0, gap, 0, gap / 3)
+        }
+
+    private fun styledButton(context: Context, label: String, selected: Boolean): Button =
+        Button(context).apply {
+            text = label
+            isAllCaps = false
+            isFocusable = true
+            setTextColor(Color.WHITE)
+            setBackgroundColor(
+                Color.parseColor(if (selected) "#0284C7" else "#1E293B")
+            )
+        }
+}

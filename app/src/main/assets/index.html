@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>SS IPTV</title>
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background: transparent;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        #offline-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(16, 18, 24, 0.94);
+            color: #eef2f7;
+            align-items: center;
+            justify-content: center;
+            z-index: 99999;
+            padding: 24px;
+            box-sizing: border-box;
+        }
+        #offline-card {
+            max-width: 480px;
+            width: 100%;
+            background: #1a1f2b;
+            border: 1px solid #2d3748;
+            border-radius: 14px;
+            padding: 28px;
+            text-align: center;
+            box-shadow: 0 18px 45px rgba(0, 0, 0, 0.5);
+        }
+        #offline-title {
+            font-size: 20px;
+            font-weight: 700;
+            margin: 0 0 10px 0;
+            color: #38bdf8;
+        }
+        #offline-desc {
+            font-size: 14px;
+            line-height: 1.5;
+            color: #cbd5e1;
+            margin: 0 0 20px 0;
+        }
+        #retry-btn {
+            background: #0284c7;
+            color: #ffffff;
+            border: 2px solid transparent;
+            border-radius: 8px;
+            padding: 12px 28px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            outline: none;
+        }
+        #retry-btn:focus, #retry-btn:hover {
+            background: #0ea5e9;
+            border-color: #e0f2fe;
+        }
+    </style>
+</head>
+<body>
+    <div id="offline-overlay">
+        <div id="offline-card">
+            <h2 id="offline-title">Bağlantı Kurulamadı / Connection Failed</h2>
+            <p id="offline-desc">
+                SS IPTV sunucusuna ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.<br />
+                Unable to reach SS IPTV server. Check your internet connection and try again.
+            </p>
+            <button id="retry-btn" type="button" autofocus onclick="reloadBootstrap()">
+                Tekrar Dene / Retry
+            </button>
+        </div>
+    </div>
+
+    <script>
+        window.appMode = "full";
+        window.packageInfo = {
+            target: "androidtv",
+            mode: "full",
+            manufacturer: "",
+            version: "1.0.2",
+            device: "TV",
+            keys: [ "3442e65a04d5520cedf5f68ca4958d6567438c86" ]
+        };
+
+        (function () {
+            var overlay = document.getElementById("offline-overlay");
+            var retryBtn = document.getElementById("retry-btn");
+            var loaded = false;
+
+            function showOffline() {
+                if (loaded) return;
+                overlay.style.display = "flex";
+                try { retryBtn.focus(); } catch (e) {}
+            }
+
+            function loadScript(url, onFail) {
+                var script = document.createElement("script");
+                script.src = url;
+                script.async = false;
+                script.onload = function () {
+                    loaded = true;
+                    overlay.style.display = "none";
+                };
+                script.onerror = function () {
+                    if (typeof onFail === "function") {
+                        onFail();
+                    } else {
+                        showOffline();
+                    }
+                };
+                document.body.appendChild(script);
+            }
+
+            window.reloadBootstrap = function () {
+                overlay.style.display = "none";
+                loadScript("https://app.ss-iptv.com/tv.js", function () {
+                    loadScript("http://app.ss-iptv.com/tv.js", showOffline);
+                });
+            };
+
+            window.reloadBootstrap();
+        })();
+    </script>
+</body>
+</html>
