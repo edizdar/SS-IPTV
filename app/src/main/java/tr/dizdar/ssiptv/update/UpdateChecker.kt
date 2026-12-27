@@ -69,9 +69,65 @@ object UpdateChecker {
         "https://api.github.com/repos/edizdar/SS-IPTV/releases/latest"
     private const val RELEASES_PAGE =
         "https://github.com/edizdar/SS-IPTV/releases"
+    private const val EDAPPS_PREFS = "ssiptv_edapps_cache"
+    private const val KEY_EDAPPS_JSON = "apps_json"
+    private const val KEY_EDAPPS_TS = "apps_ts"
+    private const val EDAPPS_CACHE_TTL_MS = 30L * 60L * 1000L
 
     @Volatile
     private var cachedDeveloperApps: List<GitHubApkApp>? = null
+    @Volatile
+    private var cachedDeveloperAppsTs: Long = 0L
+
+    private fun readPersistedApps(context: Context?): Pair<List<GitHubApkApp>, Long>? {
+        context ?: return null
+        val prefs = context.getSharedPreferences(EDAPPS_PREFS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_EDAPPS_JSON, null) ?: return null
+        val ts = prefs.getLong(KEY_EDAPPS_TS, 0L)
+        val parsed = runCatching {
+            val arr = JSONArray(raw)
+            val list = ArrayList<GitHubApkApp>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val apkUrl = obj.optString("apkUrl", "")
+                if (apkUrl.isBlank()) continue
+                list.add(
+                    GitHubApkApp(
+                        repoName = obj.optString("repoName", ""),
+                        displayName = obj.optString("displayName", ""),
+                        description = obj.optString("description", ""),
+                        versionTag = obj.optString("versionTag", "latest"),
+                        apkName = obj.optString("apkName", ""),
+                        apkUrl = apkUrl,
+                        sizeBytes = obj.optLong("sizeBytes", 0L)
+                    )
+                )
+            }
+            list
+        }.getOrNull() ?: return null
+        return if (parsed.isEmpty()) null else parsed to ts
+    }
+
+    private fun persistApps(context: Context?, apps: List<GitHubApkApp>, nowMs: Long) {
+        context ?: return
+        val arr = JSONArray()
+        for (app in apps) {
+            arr.put(JSONObject().apply {
+                put("repoName", app.repoName)
+                put("displayName", app.displayName)
+                put("description", app.description)
+                put("versionTag", app.versionTag)
+                put("apkName", app.apkName)
+                put("apkUrl", app.apkUrl)
+                put("sizeBytes", app.sizeBytes)
+            })
+        }
+        context.getSharedPreferences(EDAPPS_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_EDAPPS_JSON, arr.toString())
+            .putLong(KEY_EDAPPS_TS, nowMs)
+            .apply()
+    }
 
     suspend fun checkForUpdate(
         currentVersion: String,
@@ -126,10 +182,23 @@ object UpdateChecker {
     suspend fun fetchDeveloperApkApps(
         username: String = "edizdar",
         isEnglish: Boolean = false,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        context: Context? = null
     ): Result<List<GitHubApkApp>> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val persisted = readPersistedApps(context)
+        val fallbackCached = cachedDeveloperApps ?: persisted?.first
+
         if (!forceRefresh) {
-            cachedDeveloperApps?.let { return@withContext Result.success(it) }
+            val mem = cachedDeveloperApps
+            if (mem != null && (now - cachedDeveloperAppsTs) < EDAPPS_CACHE_TTL_MS) {
+                return@withContext Result.success(mem)
+            }
+            if (persisted != null && (now - persisted.second) < EDAPPS_CACHE_TTL_MS) {
+                cachedDeveloperApps = persisted.first
+                cachedDeveloperAppsTs = persisted.second
+                return@withContext Result.success(persisted.first)
+            }
         }
         var listConn: HttpURLConnection? = null
         try {
@@ -141,11 +210,19 @@ object UpdateChecker {
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "SS-IPTV-Android/${BuildConfig.VERSION_NAME}")
             }
-            if (listConn.responseCode != HttpURLConnection.HTTP_OK) {
-                val msg = if (isEnglish) {
-                    "GitHub error (HTTP ${listConn.responseCode})"
-                } else {
-                    "GitHub hatası (HTTP ${listConn.responseCode})"
+            val code = listConn.responseCode
+            if (code != HttpURLConnection.HTTP_OK) {
+                if ((code == 403 || code == 429) && fallbackCached != null) {
+                    return@withContext Result.success(fallbackCached)
+                }
+                val msg = when {
+                    code == 403 || code == 429 -> if (isEnglish) {
+                        "GitHub rate limit reached. Please try again later."
+                    } else {
+                        "GitHub istek sınırına ulaşıldı. Lütfen biraz sonra tekrar deneyin."
+                    }
+                    isEnglish -> "GitHub error (HTTP $code)"
+                    else -> "GitHub hatası (HTTP $code)"
                 }
                 return@withContext Result.failure(IllegalStateException(msg))
             }
@@ -214,8 +291,13 @@ object UpdateChecker {
                 }.awaitAll().filterNotNull()
             }
             cachedDeveloperApps = found
+            cachedDeveloperAppsTs = now
+            persistApps(context, found, now)
             Result.success(found)
         } catch (e: Throwable) {
+            if (fallbackCached != null) {
+                return@withContext Result.success(fallbackCached)
+            }
             val msg = if (isEnglish) {
                 "Offline or GitHub unreachable."
             } else {
@@ -234,9 +316,11 @@ object UpdateChecker {
         onProgress: ((Int) -> Unit)? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
+        val safeFile = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "SS-IPTV-update.apk" }
+        val outFile = File(context.cacheDir, safeFile)
+        val tmpFile = File(context.cacheDir, "$safeFile.tmp")
         try {
-            val safeFile = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "SS-IPTV-update.apk" }
-            val outFile = File(context.cacheDir, safeFile)
+            if (tmpFile.exists()) tmpFile.delete()
             conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 30_000
@@ -252,7 +336,7 @@ object UpdateChecker {
             var lastPercent = -1
 
             conn.inputStream.use { input ->
-                FileOutputStream(outFile).use { output ->
+                FileOutputStream(tmpFile).use { output ->
                     val buf = ByteArray(16 * 1024)
                     var read: Int
                     while (input.read(buf).also { read = it } != -1) {
@@ -272,6 +356,12 @@ object UpdateChecker {
                 }
             }
 
+            if (outFile.exists()) outFile.delete()
+            if (!tmpFile.renameTo(outFile)) {
+                tmpFile.copyTo(outFile, overwrite = true)
+                tmpFile.delete()
+            }
+
             val apkUri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
@@ -286,6 +376,7 @@ object UpdateChecker {
             }
             Result.success(Unit)
         } catch (e: Throwable) {
+            runCatching { if (tmpFile.exists()) tmpFile.delete() }
             Result.failure(e)
         } finally {
             conn?.disconnect()

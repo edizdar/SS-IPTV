@@ -2,12 +2,11 @@ package tr.dizdar.ssiptv.ui
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.Typeface
+import android.content.res.ColorStateList
 import android.net.Uri
-import android.view.Gravity
-import android.widget.Button
+import android.view.View
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import kotlinx.coroutines.CoroutineScope
@@ -19,7 +18,7 @@ import tr.dizdar.ssiptv.update.UpdateChecker
 import tr.dizdar.ssiptv.update.UpdateResult
 
 /**
- * Dedicated TV D-pad & touch friendly dialog for checking, downloading,
+ * Clean TV D-pad & touch friendly dialog for checking, downloading,
  * and installing SS IPTV updates directly from GitHub Releases.
  */
 object UpdateDialog {
@@ -36,53 +35,48 @@ object UpdateDialog {
     ) {
         dismissIfShowing()
         val isTr = AppLanguage.current(context) == AppLanguage.TR
-        val density = context.resources.displayMetrics.density
-        val pad = (20 * density).toInt()
-        val gap = (10 * density).toInt()
+        val gap = TvUiTheme.dp(context, 10)
 
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-        }
-
-        val headerRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        headerRow.addView(TextView(context).apply {
-            text = if (isTr) "Uygulama Güncelleme" else "App Update"
-            textSize = 18f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#F8FAFC"))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        headerRow.addView(TextView(context).apply {
-            text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.EDITION_NAME})"
-            textSize = 12f
-            setTextColor(Color.parseColor("#38BDF8"))
-        })
-        root.addView(headerRow)
+        val root = TvUiTheme.createDialogRoot(context, padDp = 20)
+        root.addView(
+            TvUiTheme.createHeader(
+                context = context,
+                title = if (isTr) "Uygulama Güncelleme" else "App Update",
+                subtitle = if (isTr) "Mevcut sürüm kontrolü" else "Check for newer releases",
+                badge = "${BuildConfig.EDITION_NAME} v${BuildConfig.VERSION_NAME}"
+            )
+        )
 
         val statusView = TextView(context).apply {
             text = if (isTr) "Yeni sürüm kontrol ediliyor..." else "Checking for updates..."
             textSize = 14f
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setPadding(0, gap, 0, gap)
+            setTextColor(TvUiTheme.TEXT_PRIMARY)
+            setPadding(0, TvUiTheme.dp(context, 14), 0, gap)
         }
         root.addView(statusView)
 
-        val actionBtn = Button(context).apply {
-            text = if (isTr) "Kontrol ediliyor..." else "Checking..."
-            textSize = 14f
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setBackgroundResource(R.drawable.menu_btn_bg)
-            isFocusable = true
-            isFocusableInTouchMode = false
+        val progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            visibility = View.GONE
+            progressTintList = ColorStateList.valueOf(TvUiTheme.ACCENT_TEAL_SOLID)
+            progressBackgroundTintList = ColorStateList.valueOf(TvUiTheme.BADGE_BG)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                TvUiTheme.dp(context, 8)
+            ).apply { bottomMargin = gap }
+        }
+        root.addView(progressBar)
+
+        val actionBtn = TvUiTheme.createActionButton(
+            context,
+            if (isTr) "Kontrol ediliyor..." else "Checking...",
+            selected = false
+        ).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = gap / 2 }
+            ).apply { topMargin = TvUiTheme.dp(context, 4) }
         }
         root.addView(actionBtn)
 
@@ -91,6 +85,7 @@ object UpdateDialog {
 
         fun runCheck() {
             if (downloading) return
+            progressBar.visibility = View.GONE
             statusView.text = if (isTr) "Yeni sürüm kontrol ediliyor..." else "Checking for updates..."
             actionBtn.text = if (isTr) "Kontrol ediliyor..." else "Checking..."
             actionBtn.setBackgroundResource(R.drawable.menu_btn_bg)
@@ -116,6 +111,8 @@ object UpdateDialog {
                             if (downloading) return@setOnClickListener
                             if (res.downloadUrl.endsWith(".apk", ignoreCase = true)) {
                                 downloading = true
+                                progressBar.progress = 0
+                                progressBar.visibility = View.VISIBLE
                                 statusView.text = if (isTr) "İndiriliyor... %0" else "Downloading... 0%"
                                 scope.launch(Dispatchers.Main) {
                                     val dlRes = UpdateChecker.downloadAndInstallApk(
@@ -124,6 +121,7 @@ object UpdateDialog {
                                         fileName = "SS-IPTV-${BuildConfig.EDITION_NAME}-${res.version}.apk",
                                         onProgress = { pct ->
                                             if (dialogRef?.isShowing == true) {
+                                                progressBar.progress = pct
                                                 statusView.text = if (isTr) {
                                                     "İndiriliyor... %$pct"
                                                 } else {
@@ -135,12 +133,14 @@ object UpdateDialog {
                                     downloading = false
                                     if (dialogRef?.isShowing != true) return@launch
                                     dlRes.onSuccess {
+                                        progressBar.progress = 100
                                         statusView.text = if (isTr) {
                                             "APK indirildi ve kurulum ekranı açıldı."
                                         } else {
                                             "APK downloaded and installer opened."
                                         }
                                     }.onFailure { err ->
+                                        progressBar.visibility = View.GONE
                                         val opened = runCatching {
                                             context.startActivity(
                                                 Intent(Intent.ACTION_VIEW, Uri.parse(res.downloadUrl))
@@ -189,9 +189,15 @@ object UpdateDialog {
             }
         }
 
+        root.addView(
+            TvUiTheme.createFooterRow(
+                context = context,
+                buttons = listOf((if (isTr) "Kapat" else "Close") to { dialogRef?.dismiss() })
+            )
+        )
+
         dialogRef = AlertDialog.Builder(context, R.style.Theme_SSIPTV_Dialog)
             .setView(root)
-            .setNegativeButton(if (isTr) "Kapat" else "Close", null)
             .create()
         activeDialog = dialogRef
         dialogRef.setOnDismissListener {
@@ -201,6 +207,7 @@ object UpdateDialog {
             actionBtn.requestFocus()
         }
         dialogRef.show()
+        TvUiTheme.applyDialogWidth(dialogRef, context, wide = false)
         runCheck()
     }
 }

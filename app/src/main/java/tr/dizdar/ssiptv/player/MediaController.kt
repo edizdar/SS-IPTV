@@ -126,7 +126,11 @@ class MediaController(
         activePlayer?.release()
         activePlayer = vlc
         attachActiveViews(vlc)
-        vlc.play(currentUrl, currentOptions)
+        runCatching {
+            vlc.play(currentUrl, currentOptions)
+        }.onFailure { err ->
+            internalListener.onStateChanged(vlc.playerId, MediaState.STATE_ERROR, err.message ?: "Playback error")
+        }
     }
 
     private fun attachActiveViews(player: MediaPlayerInterface) {
@@ -179,7 +183,11 @@ class MediaController(
             }
             activePlayer = player
             attachActiveViews(player)
-            player.play(url, options)
+            runCatching {
+                player.play(url, options)
+            }.onFailure { err ->
+                internalListener.onStateChanged(player.playerId, MediaState.STATE_ERROR, err.message ?: "Playback error")
+            }
         }
     }
 

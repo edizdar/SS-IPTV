@@ -43,6 +43,7 @@ class LocalPlaylistStore(private val context: Context) {
             connectTimeout = 10_000
             readTimeout = 15_000
             instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "VLC/3.0.20 LibVLC/3.0.20")
         }
         return try {
             if (conn.responseCode !in 200..299) return 0

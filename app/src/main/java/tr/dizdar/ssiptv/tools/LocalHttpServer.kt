@@ -52,7 +52,10 @@ class LocalHttpServer(
                 return if (out.size() == 0) null else out.toString("US-ASCII")
             }
             if (b == '\n'.code) break
-            if (b != '\r'.code) out.write(b)
+            if (b != '\r'.code) {
+                if (out.size() >= 8192) break
+                out.write(b)
+            }
         }
         return out.toString("US-ASCII")
     }

@@ -6,15 +6,19 @@ import android.app.UiModeManager
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -35,6 +39,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.ui.SubtitleView
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import tr.dizdar.ssiptv.adblock.AdBlocker
 import tr.dizdar.ssiptv.bridge.ApplicationBridge
 import tr.dizdar.ssiptv.bridge.web.WebInterface
 import tr.dizdar.ssiptv.livetv.FamelackRepository
@@ -48,6 +53,7 @@ import tr.dizdar.ssiptv.ui.AppLanguage
 import tr.dizdar.ssiptv.ui.AppMenuDialog
 import tr.dizdar.ssiptv.ui.EdAppsDialog
 import tr.dizdar.ssiptv.ui.LiveTvDialog
+import tr.dizdar.ssiptv.ui.LiveTvSideDrawer
 import tr.dizdar.ssiptv.ui.LocalFileBrowserDialog
 import tr.dizdar.ssiptv.ui.LocalPlaylistDialog
 import tr.dizdar.ssiptv.ui.UpdateDialog
@@ -68,10 +74,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var localOsd: LinearLayout
     private lateinit var osdChannelTitle: TextView
     private lateinit var osdChannelGroup: TextView
+    private lateinit var osdStatusDot: View
     private lateinit var osdPlayerState: TextView
     private lateinit var osdBtnPrev: Button
     private lateinit var osdBtnPause: Button
     private lateinit var osdBtnList: Button
+    private lateinit var osdBtnSource: Button
     private lateinit var osdBtnNext: Button
     private lateinit var osdBtnClose: Button
 
@@ -93,6 +101,8 @@ class MainActivity : AppCompatActivity() {
     private var currentLiveStreamAttempt: Int = 0
     private var localPaused: Boolean = false
     private var localError: Boolean = false
+    private var lastDrawerDismissMs: Long = 0L
+    private var suppressNextCenterUp: Boolean = false
 
     private val osdHandler = Handler(Looper.getMainLooper())
     private val hideOsdRunnable = Runnable {
@@ -123,10 +133,12 @@ class MainActivity : AppCompatActivity() {
         localOsd = findViewById(R.id.local_player_osd)
         osdChannelTitle = findViewById(R.id.osd_channel_title)
         osdChannelGroup = findViewById(R.id.osd_channel_group)
+        osdStatusDot = findViewById(R.id.osd_status_dot)
         osdPlayerState = findViewById(R.id.osd_player_state)
         osdBtnPrev = findViewById(R.id.osd_btn_prev)
         osdBtnPause = findViewById(R.id.osd_btn_pause)
         osdBtnList = findViewById(R.id.osd_btn_list)
+        osdBtnSource = findViewById(R.id.osd_btn_source)
         osdBtnNext = findViewById(R.id.osd_btn_next)
         osdBtnClose = findViewById(R.id.osd_btn_close)
 
@@ -139,14 +151,8 @@ class MainActivity : AppCompatActivity() {
             textureView = textureView,
             subtitleView = subtitleView,
             videoHolder = videoHolder,
-            onOpenLiveTv = { openLiveTv() },
-            onOpenLocalPlaylist = {
-                if (playlistStore.hasPlaylist()) {
-                    openLocalPlaylist()
-                } else {
-                    launchLocalPlaylistPicker()
-                }
-            },
+            onOpenLiveTv = { openLiveTv(startInChannels = false) },
+            onOpenLocalPlaylist = { launchLocalPlaylistPicker() },
             onOpenAppMenu = { openAppMenu() },
             onOpenUpdateDialog = { UpdateDialog.show(this, lifecycleScope) },
             onOpenEdApps = { EdAppsDialog.show(this, lifecycleScope) },
@@ -176,10 +182,13 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (SystemClock.elapsedRealtime() - lastDrawerDismissMs < 450L) {
+                    return
+                }
                 if (playingLocalChannel) {
                     val wasLiveTv = nativePlayMode == NativePlayMode.LIVE_TV
                     stopLocalChannel()
-                    if (wasLiveTv) openLiveTv() else openLocalPlaylist()
+                    if (wasLiveTv) openLiveTv(startInChannels = true) else openLocalPlaylist()
                     return
                 }
                 if (!bridge.sendBackKey()) {
@@ -197,9 +206,47 @@ class MainActivity : AppCompatActivity() {
         osdBtnList.setOnClickListener {
             osdHandler.removeCallbacks(hideOsdRunnable)
             if (nativePlayMode == NativePlayMode.LIVE_TV) {
-                openLiveTv()
+                val country = liveTvCountry
+                val channels = liveTvChannels
+                if (country != null && channels.isNotEmpty()) {
+                    localOsd.visibility = View.GONE
+                    LiveTvSideDrawer.show(
+                        context = this,
+                        country = country,
+                        channels = channels,
+                        currentIndex = currentLiveTvIndex,
+                        currentSourceIndex = currentLiveStreamAttempt,
+                        onSelectChannel = { idx, srcIdx ->
+                            playLiveTvChannel(country, channels, idx, streamAttempt = srcIdx)
+                        },
+                        onOpenCountries = {
+                            openLiveTv(startInChannels = false)
+                        },
+                        onDismiss = {
+                            lastDrawerDismissMs = SystemClock.elapsedRealtime()
+                            scheduleOsdAutoHide()
+                        }
+                    )
+                } else {
+                    openLiveTv(startInChannels = true)
+                }
             } else {
                 openLocalPlaylist()
+            }
+        }
+        osdBtnSource.setOnClickListener {
+            if (nativePlayMode != NativePlayMode.LIVE_TV) return@setOnClickListener
+            val country = liveTvCountry ?: return@setOnClickListener
+            val ch = liveTvChannels.getOrNull(currentLiveTvIndex) ?: return@setOnClickListener
+            if (ch.streamUrls.size <= 1) return@setOnClickListener
+            osdHandler.removeCallbacks(hideOsdRunnable)
+            LiveTvSideDrawer.showSourcePicker(
+                context = this,
+                channel = ch,
+                activeSource = currentLiveStreamAttempt,
+                isTr = AppLanguage.current(this) == AppLanguage.TR
+            ) { chosenSource ->
+                playLiveTvChannel(country, liveTvChannels, currentLiveTvIndex, streamAttempt = chosenSource)
             }
         }
         osdBtnNext.setOnClickListener { switchLocalChannel(1) }
@@ -218,33 +265,59 @@ class MainActivity : AppCompatActivity() {
         videoHolder.isFocusableInTouchMode = false
     }
 
+    private fun setOsdDotColor(color: Int) {
+        osdStatusDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+        }
+    }
+
+    private fun scheduleOsdAutoHide() {
+        osdHandler.removeCallbacks(hideOsdRunnable)
+        if (playingLocalChannel && !localPaused && !localError) {
+            osdHandler.postDelayed(hideOsdRunnable, 6_000L)
+        }
+    }
+
     private fun refreshOsdLabels() {
         val isTr = AppLanguage.current(this) == AppLanguage.TR
-        osdBtnPrev.text = if (isTr) "◀ Önceki" else "◀ Prev"
+        osdBtnPrev.text = if (isTr) "‹ Önceki" else "‹ Prev"
         osdBtnPause.text = if (localPaused) {
             if (isTr) "▶ Devam" else "▶ Resume"
         } else {
-            if (isTr) "⏸ Duraklat" else "⏸ Pause"
+            if (isTr) "❚❚ Duraklat" else "❚❚ Pause"
         }
         osdBtnList.text = if (nativePlayMode == NativePlayMode.LIVE_TV) {
-            if (isTr) "☰ Ülke / Kanal" else "☰ Country / Ch"
+            if (isTr) "Kanallar" else "Channels"
         } else {
-            if (isTr) "☰ Liste" else "☰ List"
+            if (isTr) "Liste" else "List"
         }
-        osdBtnNext.text = if (isTr) "Sonraki ▶" else "Next ▶"
-        osdBtnClose.text = if (isTr) "✕ Kapat" else "✕ Close"
+        val liveCh = if (nativePlayMode == NativePlayMode.LIVE_TV) {
+            liveTvChannels.getOrNull(currentLiveTvIndex)
+        } else {
+            null
+        }
+        if (liveCh != null && liveCh.streamUrls.size > 1) {
+            osdBtnSource.visibility = View.VISIBLE
+            osdBtnSource.text = if (isTr) {
+                "Kaynaklar (${currentLiveStreamAttempt + 1}/${liveCh.streamUrls.size})"
+            } else {
+                "Sources (${currentLiveStreamAttempt + 1}/${liveCh.streamUrls.size})"
+            }
+        } else {
+            osdBtnSource.visibility = View.GONE
+        }
+        osdBtnNext.text = if (isTr) "Sonraki ›" else "Next ›"
+        osdBtnClose.text = if (isTr) "Kapat" else "Close"
     }
 
     private fun showLocalOsd(focusNext: Boolean = false) {
         refreshOsdLabels()
         localOsd.visibility = View.VISIBLE
         if (focusNext) {
-            osdBtnNext.requestFocus()
+            osdBtnList.requestFocus()
         }
-        osdHandler.removeCallbacks(hideOsdRunnable)
-        if (!localPaused && !localError) {
-            osdHandler.postDelayed(hideOsdRunnable, 6_000L)
-        }
+        scheduleOsdAutoHide()
     }
 
     private fun updateOsdState(playerId: String, state: Int) {
@@ -253,22 +326,25 @@ class MainActivity : AppCompatActivity() {
         osdPlayerState.text = when (state) {
             MediaState.STATE_CONNECTING -> {
                 localError = false
-                if (isTr) "Bağlanıyor... ($engineTag)" else "Connecting... ($engineTag)"
+                setOsdDotColor(Color.parseColor("#D99B43"))
+                if (isTr) "Bağlanıyor · $engineTag" else "Connecting · $engineTag"
             }
             MediaState.STATE_BUFFERING -> {
                 localError = false
-                if (isTr) "Önbellekleniyor... ($engineTag)" else "Buffering... ($engineTag)"
+                setOsdDotColor(Color.parseColor("#D99B43"))
+                if (isTr) "Yükleniyor · $engineTag" else "Buffering · $engineTag"
             }
             MediaState.STATE_PLAYING -> {
                 localPaused = false
                 localError = false
+                setOsdDotColor(Color.parseColor("#45C7C9"))
                 refreshOsdLabels()
-                osdHandler.removeCallbacks(hideOsdRunnable)
-                osdHandler.postDelayed(hideOsdRunnable, 6_000L)
-                if (isTr) "Oynatılıyor ($engineTag)" else "Playing ($engineTag)"
+                scheduleOsdAutoHide()
+                if (isTr) "Oynatılıyor · $engineTag" else "Playing · $engineTag"
             }
             MediaState.STATE_PAUSED -> {
                 localPaused = true
+                setOsdDotColor(Color.parseColor("#9CA3AF"))
                 refreshOsdLabels()
                 if (isTr) "Duraklatıldı" else "Paused"
             }
@@ -282,10 +358,14 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 localError = true
+                setOsdDotColor(Color.parseColor("#D66868"))
                 showLocalOsd(focusNext = true)
-                if (isTr) "Yayın hatası — Sonraki kanala geçin" else "Stream error — Try next channel"
+                if (isTr) "Yayın hatası · Sonraki kanala geçin" else "Stream error · Try next channel"
             }
-            MediaState.STATE_FINISHED -> if (isTr) "Yayın bitti" else "Playback ended"
+            MediaState.STATE_FINISHED -> {
+                setOsdDotColor(Color.parseColor("#9CA3AF"))
+                if (isTr) "Yayın bitti" else "Playback ended"
+            }
             else -> ""
         }
     }
@@ -307,7 +387,19 @@ class MainActivity : AppCompatActivity() {
             cacheMode = WebSettings.LOAD_DEFAULT
         }
         webView.webChromeClient = WebChromeClient()
-        webView.webViewClient = object : WebViewClient() {}
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest
+            ): WebResourceResponse? {
+                val url = request.url?.toString().orEmpty()
+                return when {
+                    AdBlocker.isTvScriptUrl(url) -> AdBlocker.fetchAndPatchTvJs(url)
+                    AdBlocker.isBlockedAdUrl(url) -> AdBlocker.emptyBlockedResponse()
+                    else -> null
+                }
+            }
+        }
         webView.addJavascriptInterface(WebInterface(applicationContext), "_ssiptv_androidTV")
     }
 
@@ -326,7 +418,8 @@ class MainActivity : AppCompatActivity() {
             context = this,
             scope = lifecycleScope,
             store = playlistStore,
-            onPlaylistLoaded = { count -> handlePlaylistLoaded(count) }
+            onPlaylistLoaded = { count -> handlePlaylistLoaded(count) },
+            onOpenCurrentPlaylist = { openLocalPlaylist() }
         )
     }
 
@@ -359,7 +452,11 @@ class MainActivity : AppCompatActivity() {
                 if (playingLocalChannel) stopLocalChannel()
                 bridge.restart()
             },
-            onClearCache = { bridge.clearCache() }
+            onClearCache = { bridge.clearCache() },
+            onLanguageChanged = {
+                refreshOsdLabels()
+                webView.evaluateJavascript("window._dizdarRefreshInfo && window._dizdarRefreshInfo();", null)
+            }
         )
     }
 
@@ -382,20 +479,23 @@ class MainActivity : AppCompatActivity() {
                     if (isTr) "Yerel liste temizlendi." else "Local playlist cleared.",
                     Toast.LENGTH_SHORT
                 ).show()
-            }
+            },
+            onDismiss = { scheduleOsdAutoHide() }
         )
     }
 
-    private fun openLiveTv() {
+    private fun openLiveTv(startInChannels: Boolean = false) {
         val initialCode = liveTvCountry?.code ?: FamelackRepository.getLastCountryCode(this)
         LiveTvDialog.show(
             context = this,
             scope = lifecycleScope,
             initialCountryCode = initialCode,
             selectedChannelIndex = currentLiveTvIndex,
+            startInChannels = startInChannels,
             onPlayChannel = { country, channels, index ->
                 playLiveTvChannel(country, channels, index, streamAttempt = 0)
-            }
+            },
+            onDismiss = { scheduleOsdAutoHide() }
         )
     }
 
@@ -428,6 +528,7 @@ class MainActivity : AppCompatActivity() {
         osdChannelTitle.text = "${safeIdx + 1}/${channels.size} • ${channel.name}"
         val sourceSuffix = if (streamAttempt > 0) " (${streamAttempt + 1}/${channel.streamUrls.size})" else ""
         osdChannelGroup.text = "${country.code} • ${country.name}$sourceSuffix"
+        setOsdDotColor(Color.parseColor("#D99B43"))
         osdPlayerState.text = if (AppLanguage.current(this) == AppLanguage.TR) "Bağlanıyor..." else "Connecting..."
         showLocalOsd(focusNext = true)
     }
@@ -451,6 +552,7 @@ class MainActivity : AppCompatActivity() {
 
         osdChannelTitle.text = "${safeIdx + 1}/${channels.size} • ${channel.name}"
         osdChannelGroup.text = channel.group.ifBlank { playlistStore.getPlaylistName() }
+        setOsdDotColor(Color.parseColor("#D99B43"))
         osdPlayerState.text = if (AppLanguage.current(this) == AppLanguage.TR) "Bağlanıyor..." else "Connecting..."
         showLocalOsd(focusNext = true)
     }
@@ -484,6 +586,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopLocalChannel() {
         osdHandler.removeCallbacks(hideOsdRunnable)
+        LiveTvSideDrawer.dismissIfShowing()
         nativePlayMode = NativePlayMode.NONE
         localPaused = false
         localError = false
@@ -494,6 +597,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (suppressNextCenterUp &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)
+        ) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                suppressNextCenterUp = false
+            }
+            return true
+        }
         if (playingLocalChannel &&
             event.action == KeyEvent.ACTION_DOWN &&
             localOsd.visibility == View.VISIBLE &&
@@ -563,6 +674,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                     if (localOsd.visibility != View.VISIBLE) {
+                        suppressNextCenterUp = true
                         showLocalOsd(focusNext = true)
                         return true
                     }
@@ -619,6 +731,7 @@ class MainActivity : AppCompatActivity() {
         UpdateDialog.dismissIfShowing()
         EdAppsDialog.dismissIfShowing()
         LiveTvDialog.dismissIfShowing()
+        LiveTvSideDrawer.dismissIfShowing()
         LocalPlaylistDialog.dismissIfShowing()
         LocalFileBrowserDialog.dismissIfShowing()
         httpServer?.stop()

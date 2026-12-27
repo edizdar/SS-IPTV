@@ -2,16 +2,15 @@ package tr.dizdar.ssiptv.ui
 
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Typeface
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ArrayAdapter
-import android.widget.EditText
+import android.widget.BaseAdapter
+import android.widget.GridView
 import android.widget.LinearLayout
-import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
@@ -25,11 +24,14 @@ import tr.dizdar.ssiptv.livetv.LiveTvCountry
 import java.util.Locale
 
 /**
- * Two-pane TV D-pad & touch friendly dialog for browsing worldwide Live TV
- * countries and channels from Famelack.
+ * Full-grid SS IPTV-style Live TV browser:
+ * Step 1: Countries Grid (4 columns on TV, 2 on phone)
+ * Step 2: Channels Grid for the selected country (4 columns on TV, 2 on phone)
  */
 object LiveTvDialog {
     private var activeDialog: AlertDialog? = null
+
+    private enum class ViewMode { COUNTRIES, CHANNELS }
 
     fun dismissIfShowing() {
         runCatching { activeDialog?.dismiss() }
@@ -41,142 +43,133 @@ object LiveTvDialog {
         scope: CoroutineScope,
         initialCountryCode: String = FamelackRepository.getLastCountryCode(context),
         selectedChannelIndex: Int = 0,
-        onPlayChannel: (LiveTvCountry, List<LiveTvChannel>, Int) -> Unit
+        startInChannels: Boolean = false,
+        onPlayChannel: (LiveTvCountry, List<LiveTvChannel>, Int) -> Unit,
+        onDismiss: () -> Unit = {}
     ) {
         dismissIfShowing()
         val isTr = AppLanguage.current(context) == AppLanguage.TR
-        val density = context.resources.displayMetrics.density
-        val pad = (16 * density).toInt()
-        val gap = (8 * density).toInt()
-        val rowPadV = (9 * density).toInt()
-        val rowPadH = (12 * density).toInt()
+        val screenWidthDp = context.resources.displayMetrics.widthPixels / context.resources.displayMetrics.density
+        val numColumns = if (screenWidthDp >= 720f) 4 else 2
+        val gap = TvUiTheme.dp(context, 10)
+        val panelPad = TvUiTheme.dp(context, 10)
 
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-        }
+        val root = TvUiTheme.createDialogRoot(context, padDp = 18)
 
+        // Header row (dynamic title/badge + back button in Channels step)
         val headerRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val titleView = TextView(context).apply {
-            text = if (isTr) "Canlı TV İzle — Dünya Kanalları" else "Watch Live TV — World Channels"
-            textSize = 17f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#F8FAFC"))
+        val backToCountriesBtn = TvUiTheme.createActionButton(
+            context,
+            if (isTr) "← Ülkeler" else "← Countries",
+            selected = false,
+            compact = true
+        ).apply {
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                TvUiTheme.dp(context, 36)
+            ).apply { marginEnd = TvUiTheme.dp(context, 10) }
+        }
+        val titleCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val subtitleView = TextView(context).apply {
-            text = if (isTr) "Yükleniyor..." else "Loading..."
-            textSize = 12f
-            setTextColor(Color.parseColor("#38BDF8"))
+        val titleView = TextView(context).apply {
+            text = if (isTr) "Canlı TV — Ülkeler" else "Live TV — Countries"
+            textSize = 18f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(TvUiTheme.TEXT_PRIMARY)
         }
-        headerRow.addView(titleView)
-        headerRow.addView(subtitleView)
+        val subtitleView = TextView(context).apply {
+            text = if (isTr) "Ülke seçip kanalları ızgarada görün" else "Select a country to browse channels"
+            textSize = 12f
+            setTextColor(TvUiTheme.TEXT_SECONDARY)
+        }
+        titleCol.addView(titleView)
+        titleCol.addView(subtitleView)
+
+        val quickLastBtn = TvUiTheme.createActionButton(
+            context,
+            initialCountryCode.uppercase(Locale.US),
+            selected = true,
+            compact = true
+        ).apply {
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                TvUiTheme.dp(context, 34)
+            ).apply { marginEnd = TvUiTheme.dp(context, 8) }
+        }
+        val countBadge = TvUiTheme.createBadge(context, "...", active = true)
+
+        headerRow.addView(backToCountriesBtn)
+        headerRow.addView(titleCol)
+        headerRow.addView(quickLastBtn)
+        headerRow.addView(countBadge)
         root.addView(headerRow)
 
-        val searchBox = EditText(context).apply {
-            hint = if (isTr) "Kanal veya ülke ara..." else "Search channel or country..."
-            setHintTextColor(Color.parseColor("#94A3B8"))
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            setSingleLine(true)
-            setPadding(rowPadH, rowPadV, rowPadH, rowPadV)
-            setBackgroundResource(R.drawable.menu_btn_bg)
-            isFocusable = true
-            isFocusableInTouchMode = true
+        root.addView(View(context).apply {
+            setBackgroundColor(TvUiTheme.DIVIDER)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = gap
-                bottomMargin = gap
-            }
-        }
-        root.addView(searchBox)
-
-        val listHeight = (context.resources.displayMetrics.heightPixels * 0.54).toInt().coerceAtLeast(260)
-        val splitRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                listHeight
-            )
-        }
-
-        val countryId = View.generateViewId()
-        val channelId = View.generateViewId()
-
-        // Left pane: Countries
-        val leftPane = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.38f).apply {
-                marginEnd = gap
-            }
-        }
-        leftPane.addView(TextView(context).apply {
-            text = if (isTr) "Ülkeler" else "Countries"
-            textSize = 13f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#38BDF8"))
-            setPadding(0, 0, 0, gap / 2)
+                TvUiTheme.dp(context, 1)
+            ).apply { topMargin = TvUiTheme.dp(context, 10) }
         })
-        val countryListView = ListView(context).apply {
-            id = countryId
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.MATCH_PARENT
-            )
-            divider = null
-            dividerHeight = gap / 3
-            isFocusable = true
-            choiceMode = ListView.CHOICE_MODE_SINGLE
-            isDrawSelectorOnTop = false
-            selector = ContextCompat.getDrawable(context, R.drawable.list_item_selector)
-            nextFocusRightId = channelId
-        }
-        leftPane.addView(countryListView)
-        splitRow.addView(leftPane)
 
-        // Right pane: Channels
-        val rightPane = LinearLayout(context).apply {
+        val (searchRow, searchPair) = TvUiTheme.createSearchRow(
+            context = context,
+            hintText = if (isTr) "Ülke ara..." else "Search country...",
+            clearLabel = "✕"
+        )
+        val (searchBox, clearBtn) = searchPair
+        root.addView(searchRow)
+
+        val gridHeight = (context.resources.displayMetrics.heightPixels * 0.56)
+            .toInt()
+            .coerceAtLeast(TvUiTheme.dp(context, 260))
+
+        val gridPanel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.62f)
-        }
-        rightPane.addView(TextView(context).apply {
-            text = if (isTr) "Kanallar" else "Channels"
-            textSize = 13f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#38BDF8"))
-            setPadding(0, 0, 0, gap / 2)
-        })
-        val channelStatusView = TextView(context).apply {
-            text = if (isTr) "Kanallar yükleniyor..." else "Loading channels..."
-            textSize = 14f
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setPadding(0, gap, 0, gap)
-        }
-        val channelListView = ListView(context).apply {
-            id = channelId
+            setBackgroundResource(R.drawable.panel_inset_bg)
+            setPadding(panelPad, panelPad, panelPad, panelPad)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.MATCH_PARENT
+                gridHeight
             )
-            divider = null
-            dividerHeight = gap / 3
+        }
+
+        val statusView = TextView(context).apply {
+            text = if (isTr) "Ülkeler yükleniyor..." else "Loading countries..."
+            textSize = 13.5f
+            setTextColor(TvUiTheme.TEXT_SECONDARY)
+            setPadding(TvUiTheme.dp(context, 8), TvUiTheme.dp(context, 12), TvUiTheme.dp(context, 8), 0)
+        }
+
+        val gridView = GridView(context).apply {
+            this.numColumns = numColumns
+            horizontalSpacing = gap
+            verticalSpacing = gap
+            stretchMode = GridView.STRETCH_COLUMN_WIDTH
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
             visibility = View.GONE
             isFocusable = true
-            choiceMode = ListView.CHOICE_MODE_SINGLE
-            isDrawSelectorOnTop = false
-            selector = ContextCompat.getDrawable(context, R.drawable.list_item_selector)
-            nextFocusLeftId = countryId
+            isDrawSelectorOnTop = true
+            selector = ContextCompat.getDrawable(context, R.drawable.grid_focus_overlay)
+            cacheColorHint = Color.TRANSPARENT
+            clipToPadding = false
         }
-        rightPane.addView(channelStatusView)
-        rightPane.addView(channelListView)
-        splitRow.addView(rightPane)
-        root.addView(splitRow)
+        gridPanel.addView(statusView)
+        gridPanel.addView(gridView)
+        root.addView(gridPanel)
 
+        var mode = ViewMode.COUNTRIES
         var allCountries: List<LiveTvCountry> = emptyList()
         var visibleCountries: List<LiveTvCountry> = emptyList()
         var allChannels: List<LiveTvChannel> = emptyList()
@@ -186,118 +179,169 @@ object LiveTvDialog {
             name = initialCountryCode.uppercase(Locale.US),
             channelCount = 0
         )
+        var loadAllJob: Job? = null
         var channelJob: Job? = null
         var dialogRef: AlertDialog? = null
 
-        fun makeListAdapter(items: List<String>): ArrayAdapter<String> =
-            object : ArrayAdapter<String>(context, android.R.layout.simple_list_item_1, items) {
-                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                    val tv = super.getView(position, convertView, parent) as TextView
-                    tv.setTextColor(Color.WHITE)
-                    tv.setBackgroundColor(Color.TRANSPARENT)
-                    tv.setPadding(rowPadH, rowPadV, rowPadH, rowPadV)
-                    tv.textSize = 13.5f
-                    return tv
-                }
+        val countryAdapter = object : BaseAdapter() {
+            override fun getCount(): Int = visibleCountries.size
+            override fun getItem(position: Int): LiveTvCountry = visibleCountries[position]
+            override fun getItemId(position: Int): Long = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val c = visibleCountries[position]
+                val isSelected = c.code.equals(activeCountry.code, ignoreCase = true)
+                return TvUiTheme.createOrBindGridCard(
+                    context = context,
+                    convertView = convertView,
+                    topLeftBadge = c.code,
+                    topRightBadge = if (isTr) "${c.channelCount} kanal" else "${c.channelCount} ch",
+                    title = c.name,
+                    subtitle = null,
+                    isActive = isSelected,
+                    minHeightDp = 76
+                )
             }
+        }
 
-        fun renderCountries(query: String) {
+        val channelAdapter = object : BaseAdapter() {
+            override fun getCount(): Int = visibleChannels.size
+            override fun getItem(position: Int): LiveTvChannel = visibleChannels[position]
+            override fun getItemId(position: Int): Long = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val ch = visibleChannels[position]
+                val backupBadge = if (ch.streamUrls.size > 1) {
+                    if (isTr) "${ch.streamUrls.size} kaynak" else "${ch.streamUrls.size} src"
+                } else {
+                    null
+                }
+                val isCurrent = ch.countryCode.equals(initialCountryCode, ignoreCase = true) &&
+                    position == selectedChannelIndex &&
+                    searchBox.text.isNullOrBlank()
+                return TvUiTheme.createOrBindGridCard(
+                    context = context,
+                    convertView = convertView,
+                    topLeftBadge = "#${position + 1}",
+                    topRightBadge = backupBadge,
+                    title = ch.name,
+                    subtitle = activeCountry.name,
+                    isActive = isCurrent,
+                    minHeightDp = 84
+                )
+            }
+        }
+
+        fun applyCountryFilter(query: String, focusGrid: Boolean) {
             val q = query.trim().lowercase(Locale.US)
             visibleCountries = if (q.isEmpty()) {
                 allCountries
             } else {
-                val filtered = allCountries.filter {
+                allCountries.filter {
                     it.name.lowercase(Locale.US).contains(q) || it.code.lowercase(Locale.US).contains(q)
                 }
-                // Keep full list if filter only matches channels, not country names
-                filtered.ifEmpty { allCountries }
             }
-            val labels = visibleCountries.map { c ->
-                val mark = if (c.code.equals(activeCountry.code, ignoreCase = true)) "✓ " else ""
-                "$mark${c.code} • ${c.name} (${c.channelCount})"
+            countBadge.text = if (isTr) "${visibleCountries.size} ülke" else "${visibleCountries.size} countries"
+            if (visibleCountries.isEmpty()) {
+                gridView.visibility = View.GONE
+                statusView.visibility = View.VISIBLE
+                statusView.text = if (isTr) "Aramayla eşleşen ülke yok." else "No countries match your filter."
+                return
             }
-            countryListView.adapter = makeListAdapter(labels)
-            val activeIdx = visibleCountries.indexOfFirst { it.code.equals(activeCountry.code, ignoreCase = true) }
-            if (activeIdx >= 0) {
-                countryListView.setSelection(activeIdx)
-                countryListView.setItemChecked(activeIdx, true)
+            statusView.visibility = View.GONE
+            gridView.visibility = View.VISIBLE
+            if (gridView.adapter !== countryAdapter) {
+                gridView.adapter = countryAdapter
+            } else {
+                countryAdapter.notifyDataSetChanged()
+            }
+            if (focusGrid) {
+                val idx = visibleCountries.indexOfFirst { it.code.equals(activeCountry.code, ignoreCase = true) }.coerceAtLeast(0)
+                gridView.post {
+                    gridView.setSelection(idx)
+                    gridView.requestFocus()
+                }
             }
         }
 
-        fun renderChannels(query: String, focusList: Boolean, desiredIndex: Int = 0) {
+        fun applyChannelFilter(query: String, focusGrid: Boolean, desiredIndex: Int = 0) {
             val q = query.trim().lowercase(Locale.US)
             visibleChannels = if (q.isEmpty()) {
                 allChannels
             } else {
                 allChannels.filter { it.name.lowercase(Locale.US).contains(q) }
             }
-            subtitleView.text = if (isTr) {
-                "${activeCountry.code} • ${activeCountry.name} — ${visibleChannels.size} kanal"
-            } else {
-                "${activeCountry.code} • ${activeCountry.name} — ${visibleChannels.size} ch"
-            }
-
+            countBadge.text = if (isTr) "${visibleChannels.size} kanal" else "${visibleChannels.size} ch"
             if (visibleChannels.isEmpty()) {
-                channelListView.visibility = View.GONE
-                channelStatusView.visibility = View.VISIBLE
-                channelStatusView.text = if (allChannels.isEmpty()) {
+                gridView.visibility = View.GONE
+                statusView.visibility = View.VISIBLE
+                statusView.text = if (allChannels.isEmpty()) {
                     if (isTr) "Bu ülkede doğrudan yayın bulunamadı." else "No direct streams found for this country."
                 } else {
                     if (isTr) "Aramayla eşleşen kanal yok." else "No channels match your filter."
                 }
                 return
             }
-
-            channelStatusView.visibility = View.GONE
-            channelListView.visibility = View.VISIBLE
-            val labels = visibleChannels.mapIndexed { idx, ch ->
-                "${idx + 1}. ${ch.name}"
+            statusView.visibility = View.GONE
+            gridView.visibility = View.VISIBLE
+            if (gridView.adapter !== channelAdapter) {
+                gridView.adapter = channelAdapter
+            } else {
+                channelAdapter.notifyDataSetChanged()
             }
-            channelListView.adapter = makeListAdapter(labels)
-            val safeIdx = desiredIndex.coerceIn(0, visibleChannels.lastIndex)
-            channelListView.post {
-                channelListView.setSelection(safeIdx)
-                channelListView.setItemChecked(safeIdx, true)
-                if (focusList) {
-                    channelListView.requestFocus()
+            if (focusGrid) {
+                val safeIdx = desiredIndex.coerceIn(0, visibleChannels.lastIndex)
+                gridView.post {
+                    gridView.setSelection(safeIdx)
+                    gridView.requestFocus()
                 }
             }
         }
 
-        fun loadCountryChannels(
-            country: LiveTvCountry,
-            forceRefresh: Boolean = false,
-            focusChannelsAfter: Boolean = true,
-            initialIdx: Int = 0
-        ) {
+        fun showCountriesGrid(focusGrid: Boolean) {
+            mode = ViewMode.COUNTRIES
+            channelJob?.cancel()
+            backToCountriesBtn.visibility = View.GONE
+            titleView.text = if (isTr) "Canlı TV — Ülkeler" else "Live TV — Countries"
+            subtitleView.text = if (isTr) "Ülke seçip kanalları ızgarada görün" else "Select a country to browse channels"
+            searchBox.hint = if (isTr) "Ülke ara..." else "Search country..."
+            if (allCountries.any { it.code.equals(activeCountry.code, ignoreCase = true) }) {
+                quickLastBtn.text = if (isTr) "Son: ${activeCountry.name} ›" else "Last: ${activeCountry.name} ›"
+                quickLastBtn.visibility = View.VISIBLE
+            } else {
+                quickLastBtn.visibility = View.GONE
+            }
+            searchBox.setText("")
+            applyCountryFilter("", focusGrid)
+        }
+
+        fun openCountryChannels(country: LiveTvCountry, forceRefresh: Boolean = false, initialIdx: Int = 0) {
+            mode = ViewMode.CHANNELS
             activeCountry = country
             FamelackRepository.saveLastCountryCode(context, country.code)
-            renderCountries(searchBox.text?.toString().orEmpty())
+            backToCountriesBtn.visibility = View.VISIBLE
+            quickLastBtn.visibility = View.GONE
+            titleView.text = country.name
+            subtitleView.text = if (isTr) "Canlı kanal ızgarası • İzlemek için seçin" else "Live channel grid • Select to watch"
+            searchBox.hint = if (isTr) "Kanal ara..." else "Search channel..."
+            searchBox.setText("")
+            countBadge.text = country.code
 
             channelJob?.cancel()
-            channelListView.visibility = View.GONE
-            channelStatusView.visibility = View.VISIBLE
-            channelStatusView.text = if (isTr) {
-                "${country.name} kanalları yükleniyor..."
-            } else {
-                "Loading ${country.name} channels..."
-            }
-            subtitleView.text = "${country.code} • ${country.name}"
+            gridView.visibility = View.GONE
+            statusView.visibility = View.VISIBLE
+            statusView.text = if (isTr) "${country.name} kanalları yükleniyor..." else "Loading ${country.name} channels..."
 
             channelJob = scope.launch {
-                val result = runCatching {
-                    FamelackRepository.getChannels(country.code, forceRefresh)
-                }
-                if (dialogRef?.isShowing != true) return@launch
+                val result = runCatching { FamelackRepository.getChannels(country.code, forceRefresh) }
+                if (dialogRef?.isShowing != true || mode != ViewMode.CHANNELS) return@launch
                 result.onSuccess { loaded ->
                     allChannels = loaded
-                    renderChannels(searchBox.text?.toString().orEmpty(), focusChannelsAfter, initialIdx)
+                    applyChannelFilter(searchBox.text?.toString().orEmpty(), focusGrid = true, desiredIndex = initialIdx)
                 }.onFailure { err ->
                     allChannels = emptyList()
                     visibleChannels = emptyList()
-                    channelListView.visibility = View.GONE
-                    channelStatusView.visibility = View.VISIBLE
-                    channelStatusView.text = if (isTr) {
+                    gridView.visibility = View.GONE
+                    statusView.visibility = View.VISIBLE
+                    statusView.text = if (isTr) {
                         "Kanallar yüklenemedi (${err.message ?: "ağ hatası"})."
                     } else {
                         "Failed to load channels (${err.message ?: "network error"})."
@@ -306,36 +350,30 @@ object LiveTvDialog {
             }
         }
 
-        fun loadAll(forceRefresh: Boolean) {
-            subtitleView.text = if (isTr) "Ülkeler yükleniyor..." else "Loading countries..."
-            scope.launch {
-                val countriesResult = runCatching { FamelackRepository.getCountries(forceRefresh) }
+        fun loadCountries(forceRefresh: Boolean, jumpToCountryAfter: Boolean) {
+            loadAllJob?.cancel()
+            countBadge.text = "..."
+            statusView.visibility = View.VISIBLE
+            statusView.text = if (isTr) "Ülkeler yükleniyor..." else "Loading countries..."
+            gridView.visibility = View.GONE
+            loadAllJob = scope.launch {
+                val result = runCatching { FamelackRepository.getCountries(forceRefresh) }
                 if (dialogRef?.isShowing != true) return@launch
-                countriesResult.onSuccess { list ->
+                result.onSuccess { list ->
                     allCountries = list
-                    val targetCode = if (forceRefresh) activeCountry.code else initialCountryCode
-                    val matched = list.firstOrNull { it.code.equals(targetCode, ignoreCase = true) }
+                    val matched = list.firstOrNull { it.code.equals(activeCountry.code, ignoreCase = true) }
                         ?: list.firstOrNull { it.code == "TR" }
                         ?: list.firstOrNull()
-                    if (matched != null) {
-                        val initIdx = if (matched.code.equals(initialCountryCode, ignoreCase = true)) {
-                            selectedChannelIndex
-                        } else {
-                            0
-                        }
-                        loadCountryChannels(
-                            country = matched,
-                            forceRefresh = forceRefresh,
-                            focusChannelsAfter = true,
-                            initialIdx = initIdx
-                        )
+                    if (matched != null) activeCountry = matched
+
+                    if (jumpToCountryAfter && matched != null) {
+                        openCountryChannels(matched, forceRefresh = forceRefresh, initialIdx = selectedChannelIndex)
                     } else {
-                        renderCountries("")
-                        channelStatusView.text = if (isTr) "Ülke bulunamadı." else "No countries found."
+                        showCountriesGrid(focusGrid = true)
                     }
                 }.onFailure { err ->
-                    subtitleView.text = if (isTr) "Bağlantı hatası" else "Connection error"
-                    channelStatusView.text = if (isTr) {
+                    countBadge.text = "!"
+                    statusView.text = if (isTr) {
                         "Ülke listesi yüklenemedi (${err.message ?: "ağ hatası"})."
                     } else {
                         "Failed to load countries (${err.message ?: "network error"})."
@@ -344,20 +382,23 @@ object LiveTvDialog {
             }
         }
 
-        countryListView.setOnItemClickListener { _, _, position, _ ->
-            if (position in visibleCountries.indices) {
-                val picked = visibleCountries[position]
-                searchBox.setText("")
-                loadCountryChannels(picked, forceRefresh = false, focusChannelsAfter = true, initialIdx = 0)
-            }
+        backToCountriesBtn.setOnClickListener { showCountriesGrid(focusGrid = true) }
+        quickLastBtn.setOnClickListener {
+            val matched = allCountries.firstOrNull { it.code.equals(activeCountry.code, ignoreCase = true) }
+            if (matched != null) openCountryChannels(matched, forceRefresh = false, initialIdx = 0)
         }
 
-        channelListView.setOnItemClickListener { _, _, position, _ ->
-            if (position in visibleChannels.indices) {
+        gridView.setOnItemClickListener { _, _, position, _ ->
+            if (mode == ViewMode.COUNTRIES) {
+                val picked = visibleCountries.getOrNull(position) ?: return@setOnItemClickListener
+                openCountryChannels(picked, forceRefresh = false, initialIdx = 0)
+            } else {
                 val chosenList = visibleChannels.toList()
                 val chosenCountry = activeCountry
-                dialogRef?.dismiss()
-                onPlayChannel(chosenCountry, chosenList, position)
+                if (position in chosenList.indices) {
+                    dialogRef?.dismiss()
+                    onPlayChannel(chosenCountry, chosenList, position)
+                }
             }
         }
 
@@ -366,26 +407,52 @@ object LiveTvDialog {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 val q = s?.toString().orEmpty()
-                if (allCountries.isNotEmpty()) renderCountries(q)
-                if (allChannels.isNotEmpty()) renderChannels(q, focusList = false)
+                clearBtn.visibility = if (q.isNotEmpty()) View.VISIBLE else View.GONE
+                if (mode == ViewMode.COUNTRIES && allCountries.isNotEmpty()) {
+                    applyCountryFilter(q, focusGrid = false)
+                } else if (mode == ViewMode.CHANNELS && allChannels.isNotEmpty()) {
+                    applyChannelFilter(q, focusGrid = false)
+                }
             }
         })
 
+        val footer = TvUiTheme.createFooterRow(
+            context = context,
+            hint = if (isTr) "OK: Seç / İzle  •  Geri: Ülkelere dön" else "OK: Select / Watch  •  Back: Countries",
+            buttons = listOf(
+                (if (isTr) "Yenile" else "Refresh") to {
+                    if (mode == ViewMode.CHANNELS) {
+                        openCountryChannels(activeCountry, forceRefresh = true, initialIdx = 0)
+                    } else {
+                        loadCountries(forceRefresh = true, jumpToCountryAfter = false)
+                    }
+                },
+                (if (isTr) "Kapat" else "Close") to { dialogRef?.dismiss() }
+            )
+        )
+        root.addView(footer)
+
         dialogRef = AlertDialog.Builder(context, R.style.Theme_SSIPTV_Dialog)
             .setView(root)
-            .setNeutralButton(if (isTr) "Yenile" else "Refresh", null)
-            .setNegativeButton(if (isTr) "Kapat" else "Close", null)
             .create()
         activeDialog = dialogRef
+        dialogRef.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && mode == ViewMode.CHANNELS) {
+                showCountriesGrid(focusGrid = true)
+                true
+            } else {
+                false
+            }
+        }
         dialogRef.setOnDismissListener {
+            loadAllJob?.cancel()
             channelJob?.cancel()
             if (activeDialog === dialogRef) activeDialog = null
+            onDismiss()
         }
         dialogRef.show()
-        dialogRef.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
-            loadAll(forceRefresh = true)
-        }
+        TvUiTheme.applyDialogWidth(dialogRef, context, wide = true, fullGrid = true)
         searchBox.clearFocus()
-        loadAll(forceRefresh = false)
+        loadCountries(forceRefresh = false, jumpToCountryAfter = startInChannels)
     }
 }

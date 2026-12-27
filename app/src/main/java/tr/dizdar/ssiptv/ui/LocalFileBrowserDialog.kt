@@ -2,14 +2,12 @@ package tr.dizdar.ssiptv.ui
 
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Environment
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ArrayAdapter
+import android.widget.BaseAdapter
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -32,10 +30,10 @@ object LocalFileBrowserDialog {
     private var activeDialog: AlertDialog? = null
     private var activeUrlDialog: AlertDialog? = null
 
-    private sealed class BrowserEntry(val label: String) {
-        data class Parent(val dir: File?, val title: String) : BrowserEntry(title)
-        data class Folder(val dir: File, val title: String) : BrowserEntry(title)
-        data class PlaylistFile(val file: File, val title: String) : BrowserEntry(title)
+    private sealed class BrowserEntry(val title: String, val subtitle: String?, val badge: String?) {
+        class Parent(val dir: File?, title: String) : BrowserEntry(title, null, null)
+        class Folder(val dir: File, title: String, subtitle: String?, badge: String) : BrowserEntry(title, subtitle, badge)
+        class PlaylistFile(val file: File, title: String, subtitle: String?, badge: String) : BrowserEntry(title, subtitle, badge)
     }
 
     fun dismissIfShowing() {
@@ -49,132 +47,243 @@ object LocalFileBrowserDialog {
         context: Context,
         scope: CoroutineScope,
         store: LocalPlaylistStore,
-        onPlaylistLoaded: (Int) -> Unit
+        onPlaylistLoaded: (Int) -> Unit,
+        onOpenCurrentPlaylist: (() -> Unit)? = null
     ) {
         dismissIfShowing()
         val isTr = AppLanguage.current(context) == AppLanguage.TR
-        val pad = (18 * context.resources.displayMetrics.density).toInt()
-        val gap = (8 * context.resources.displayMetrics.density).toInt()
-        val rowPadV = (10 * context.resources.displayMetrics.density).toInt()
-        val rowPadH = (14 * context.resources.displayMetrics.density).toInt()
+        val gap = TvUiTheme.dp(context, 8)
+        val panelPad = TvUiTheme.dp(context, 8)
 
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
+        val root = TvUiTheme.createDialogRoot(context, padDp = 18)
+        root.addView(
+            TvUiTheme.createHeader(
+                context = context,
+                title = if (isTr) "M3U Listesi Ekle" else "Add M3U Playlist",
+                subtitle = if (isTr) "Aktif listeyi açın, cihazdan seçin veya URL girin" else "Open active list, pick a file, or enter a URL"
+            )
+        )
+
+        var dialogRef: AlertDialog? = null
+
+        val hasActive = store.hasPlaylist()
+        val activeBtn = if (hasActive && onOpenCurrentPlaylist != null) {
+            val activeCount = store.getChannelCount()
+            TvUiTheme.createActionButton(
+                context,
+                if (isTr) "▶ Aktif Liste: ${store.getPlaylistName()} ($activeCount kanal)"
+                else "▶ Active List: ${store.getPlaylistName()} ($activeCount ch)",
+                selected = true,
+                compact = false
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    TvUiTheme.dp(context, 42)
+                ).apply { topMargin = TvUiTheme.dp(context, 12) }
+                setOnClickListener {
+                    dialogRef?.dismiss()
+                    onOpenCurrentPlaylist()
+                }
+            }.also { root.addView(it) }
+        } else {
+            null
         }
 
-        val titleView = TextView(context).apply {
-            text = if (isTr) "Yerel M3U Listesi Seç" else "Select Local M3U Playlist"
-            textSize = 18f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#F8FAFC"))
+        // Top mode bar
+        val modeRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = TvUiTheme.dp(context, 12)
+                bottomMargin = TvUiTheme.dp(context, 8)
+            }
         }
-        root.addView(titleView)
+        val scanBtn = TvUiTheme.createActionButton(
+            context,
+            if (isTr) "Otomatik Tara" else "Auto Scan",
+            selected = true,
+            compact = true
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(0, TvUiTheme.dp(context, 38), 1f).apply { marginEnd = gap }
+        }
+        val folderBtn = TvUiTheme.createActionButton(
+            context,
+            if (isTr) "Klasörler" else "Folders",
+            selected = false,
+            compact = true
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(0, TvUiTheme.dp(context, 38), 1f).apply { marginEnd = gap }
+        }
+        val urlBtn = TvUiTheme.createActionButton(
+            context,
+            if (isTr) "URL Ekle" else "Add URL",
+            selected = false,
+            compact = true
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(0, TvUiTheme.dp(context, 38), 1f)
+        }
+        modeRow.addView(scanBtn)
+        modeRow.addView(folderBtn)
+        modeRow.addView(urlBtn)
+        root.addView(modeRow)
+
+        fun setModeSelected(scanActive: Boolean) {
+            scanBtn.setBackgroundResource(if (scanActive) R.drawable.menu_btn_selected_bg else R.drawable.menu_btn_bg)
+            folderBtn.setBackgroundResource(if (!scanActive) R.drawable.menu_btn_selected_bg else R.drawable.menu_btn_bg)
+        }
 
         val statusView = TextView(context).apply {
             text = if (isTr) "Depolama ve USB taranıyor..." else "Scanning storage and USB drives..."
-            textSize = 13f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, gap / 2, 0, gap)
+            textSize = 12.5f
+            setTextColor(TvUiTheme.TEXT_SECONDARY)
+            setPadding(TvUiTheme.dp(context, 2), 0, TvUiTheme.dp(context, 2), TvUiTheme.dp(context, 8))
         }
         root.addView(statusView)
 
-        val listHeight = (context.resources.displayMetrics.heightPixels * 0.42).toInt().coerceAtLeast(180)
-        val listView = ListView(context).apply {
+        val listHeight = (context.resources.displayMetrics.heightPixels * 0.44)
+            .toInt()
+            .coerceAtLeast(TvUiTheme.dp(context, 190))
+
+        val listPanel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.panel_inset_bg)
+            setPadding(panelPad, panelPad, panelPad, panelPad)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 listHeight
             )
+        }
+
+        val listView = ListView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
             divider = null
-            dividerHeight = gap / 2
+            dividerHeight = TvUiTheme.dp(context, 2)
             visibility = View.GONE
             isFocusable = true
             choiceMode = ListView.CHOICE_MODE_SINGLE
             isDrawSelectorOnTop = false
             selector = ContextCompat.getDrawable(context, R.drawable.list_item_selector)
+            cacheColorHint = Color.TRANSPARENT
         }
-        root.addView(listView)
-
-        val urlBtn = Button(context).apply {
-            text = if (isTr) "URL Adresinden Yükle (http/https)" else "Load from URL (http/https)"
-            isAllCaps = false
-            isFocusable = true
-            setTextColor(Color.WHITE)
-            setBackgroundResource(R.drawable.menu_btn_bg)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = gap }
+        val emptyView = TextView(context).apply {
+            text = ""
+            textSize = 13f
+            setTextColor(TvUiTheme.TEXT_MUTED)
+            setPadding(TvUiTheme.dp(context, 10), TvUiTheme.dp(context, 12), TvUiTheme.dp(context, 10), 0)
+            visibility = View.GONE
         }
-        root.addView(urlBtn)
+        listPanel.addView(emptyView)
+        listPanel.addView(listView)
+        root.addView(listPanel)
 
-        val folderBtn = Button(context).apply {
-            text = if (isTr) "Yerel Dosya Seçicisi (Klasör Gezgini)" else "Local File Browser (Folders)"
-            isAllCaps = false
-            isFocusable = true
-            setTextColor(Color.WHITE)
-            setBackgroundResource(R.drawable.menu_btn_bg)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = gap / 2 }
-        }
-        root.addView(folderBtn)
-
-        var dialogRef: AlertDialog? = null
+        var currentEntries: List<BrowserEntry> = emptyList()
         lateinit var openDirectory: (File?) -> Unit
 
-        fun bindEntries(entries: List<BrowserEntry>) {
+        val adapter = object : BaseAdapter() {
+            override fun getCount(): Int = currentEntries.size
+            override fun getItem(position: Int): BrowserEntry = currentEntries[position]
+            override fun getItemId(position: Int): Long = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val entry = currentEntries[position]
+                return TvUiTheme.createOrBindRowView(
+                    context = context,
+                    convertView = convertView,
+                    title = entry.title,
+                    subtitle = entry.subtitle,
+                    badge = entry.badge,
+                    isActive = false
+                )
+            }
+        }
+        listView.adapter = adapter
+
+        fun bindEntries(entries: List<BrowserEntry>, emptyMsg: String = "", autoFocusList: Boolean = true) {
+            currentEntries = entries
+            adapter.notifyDataSetChanged()
             if (entries.isEmpty()) {
                 listView.visibility = View.GONE
+                emptyView.text = emptyMsg
+                emptyView.visibility = if (emptyMsg.isNotEmpty()) View.VISIBLE else View.GONE
                 return
             }
+            emptyView.visibility = View.GONE
             listView.visibility = View.VISIBLE
-            listView.adapter = object : ArrayAdapter<String>(
-                context,
-                android.R.layout.simple_list_item_1,
-                entries.map { it.label }
-            ) {
-                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                    val tv = super.getView(position, convertView, parent) as TextView
-                    tv.setTextColor(Color.WHITE)
-                    tv.setBackgroundColor(Color.TRANSPARENT)
-                    tv.setPadding(rowPadH, rowPadV, rowPadH, rowPadV)
-                    tv.textSize = 14f
-                    return tv
-                }
-            }
-            listView.setOnItemClickListener { _, _, position, _ ->
-                when (val entry = entries.getOrNull(position)) {
-                    is BrowserEntry.Parent -> openDirectory(entry.dir)
-                    is BrowserEntry.Folder -> openDirectory(entry.dir)
-                    is BrowserEntry.PlaylistFile -> {
-                        scope.launch {
-                            val count = withContext(Dispatchers.IO) { store.saveFromFile(entry.file) }
-                            if (dialogRef?.isShowing != true) return@launch
-                            if (count > 0) {
-                                dialogRef?.dismiss()
-                                onPlaylistLoaded(count)
-                            } else {
-                                Toast.makeText(
-                                    context,
-                                    if (isTr) "Geçerli kanal bulunamadı." else "No valid channels found.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                    }
-                    null -> Unit
-                }
-            }
             listView.post {
                 listView.setSelection(0)
                 listView.setItemChecked(0, true)
-                listView.requestFocus()
+                if (autoFocusList) listView.requestFocus()
+            }
+        }
+
+        listView.setOnItemClickListener { _, _, position, _ ->
+            when (val entry = currentEntries.getOrNull(position)) {
+                is BrowserEntry.Parent -> openDirectory(entry.dir)
+                is BrowserEntry.Folder -> openDirectory(entry.dir)
+                is BrowserEntry.PlaylistFile -> {
+                    scope.launch {
+                        val count = withContext(Dispatchers.IO) { store.saveFromFile(entry.file) }
+                        if (dialogRef?.isShowing != true) return@launch
+                        if (count > 0) {
+                            dialogRef?.dismiss()
+                            onPlaylistLoaded(count)
+                        } else {
+                            Toast.makeText(
+                                context,
+                                if (isTr) "Geçerli kanal bulunamadı." else "No valid channels found.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+                null -> Unit
+            }
+        }
+
+        fun runAutoScan(autoFocus: Boolean) {
+            setModeSelected(scanActive = true)
+            statusView.text = if (isTr) "Depolama ve USB taranıyor..." else "Scanning storage and USB drives..."
+            scope.launch {
+                val files = withContext(Dispatchers.IO) { scanM3uFiles() }
+                if (dialogRef?.isShowing != true) return@launch
+                if (files.isEmpty()) {
+                    statusView.text = if (isTr) {
+                        "Otomatik taramada M3U bulunamadı."
+                    } else {
+                        "No M3U files found automatically."
+                    }
+                    bindEntries(
+                        emptyList(),
+                        if (isTr) "Yukarıdan Klasörler veya URL Ekle seçeneğini kullanın."
+                        else "Use Folders or Add URL above to load a playlist.",
+                        autoFocusList = autoFocus
+                    )
+                    if (autoFocus) folderBtn.requestFocus()
+                } else {
+                    statusView.text = if (isTr) {
+                        "${files.size} M3U dosyası bulundu"
+                    } else {
+                        "${files.size} M3U file(s) found"
+                    }
+                    bindEntries(files.map { f ->
+                        BrowserEntry.PlaylistFile(
+                            file = f,
+                            title = f.name,
+                            subtitle = f.parent,
+                            badge = "M3U"
+                        )
+                    }, autoFocusList = autoFocus)
+                }
             }
         }
 
         openDirectory = { dir ->
+            setModeSelected(scanActive = false)
             scope.launch {
                 val entries = withContext(Dispatchers.IO) { listDirectoryEntries(dir, isTr) }
                 if (dialogRef?.isShowing != true) return@launch
@@ -184,19 +293,17 @@ object LocalFileBrowserDialog {
                     } else {
                         "Storage or folder is not accessible."
                     }
-                    listView.visibility = View.GONE
+                    bindEntries(emptyList(), statusView.text.toString())
                     urlBtn.requestFocus()
                 } else {
-                    statusView.text = dir?.absolutePath ?: if (isTr) "Depolama Kökleri" else "Storage Roots"
+                    statusView.text = dir?.absolutePath ?: if (isTr) "Depolama kökleri" else "Storage roots"
                     bindEntries(entries)
                 }
             }
         }
 
-        folderBtn.setOnClickListener {
-            openDirectory(null)
-        }
-
+        scanBtn.setOnClickListener { runAutoScan(autoFocus = true) }
+        folderBtn.setOnClickListener { openDirectory(null) }
         urlBtn.setOnClickListener {
             showUrlInputDialog(context, scope, store, isTr) { count ->
                 dialogRef?.dismiss()
@@ -204,34 +311,27 @@ object LocalFileBrowserDialog {
             }
         }
 
+        root.addView(
+            TvUiTheme.createFooterRow(
+                context = context,
+                buttons = listOf((if (isTr) "Kapat" else "Close") to { dialogRef?.dismiss() })
+            )
+        )
+
         dialogRef = AlertDialog.Builder(context, R.style.Theme_SSIPTV_Dialog)
             .setView(root)
-            .setNegativeButton(if (isTr) "Kapat" else "Close", null)
             .create()
         activeDialog = dialogRef
         dialogRef.setOnDismissListener {
             if (activeDialog === dialogRef) activeDialog = null
         }
         dialogRef.show()
-
-        scope.launch {
-            val files = withContext(Dispatchers.IO) { scanM3uFiles() }
-            if (dialogRef.isShowing.not()) return@launch
-            if (files.isEmpty()) {
-                statusView.text = if (isTr) {
-                    "Otomatik taramada .m3u bulunamadı. Yerel Dosya Seçicisi veya URL kullanabilirsiniz."
-                } else {
-                    "No .m3u files auto-detected. Use Local File Browser or URL."
-                }
-                folderBtn.requestFocus()
-            } else {
-                statusView.text = if (isTr) {
-                    "${files.size} M3U dosyası bulundu:"
-                } else {
-                    "Found ${files.size} M3U file(s):"
-                }
-                bindEntries(files.map { BrowserEntry.PlaylistFile(it, "${it.name}\n${it.parent ?: ""}") })
-            }
+        TvUiTheme.applyDialogWidth(dialogRef, context, wide = true)
+        if (activeBtn != null) {
+            activeBtn.requestFocus()
+            runAutoScan(autoFocus = false)
+        } else {
+            runAutoScan(autoFocus = true)
         }
     }
 
@@ -240,7 +340,14 @@ object LocalFileBrowserDialog {
         val out = ArrayList<BrowserEntry>()
         if (dir == null) {
             for (r in roots) {
-                out.add(BrowserEntry.Folder(r, "[Depolama] ${r.name} (${r.absolutePath})"))
+                out.add(
+                    BrowserEntry.Folder(
+                        dir = r,
+                        title = r.name.ifBlank { r.absolutePath },
+                        subtitle = r.absolutePath,
+                        badge = if (isTr) "Depolama" else "Storage"
+                    )
+                )
             }
             return out
         }
@@ -249,11 +356,11 @@ object LocalFileBrowserDialog {
         val parent = if (isRoot) null else dir.parentFile?.takeIf { it.canRead() }
         out.add(
             BrowserEntry.Parent(
-                parent,
-                if (parent == null) {
-                    if (isTr) ".. (Depolama Kökleri)" else ".. (Storage Roots)"
+                dir = parent,
+                title = if (parent == null) {
+                    if (isTr) "← Depolama kökleri" else "← Storage roots"
                 } else {
-                    if (isTr) ".. (Üst Klasör)" else ".. (Parent Folder)"
+                    if (isTr) "← Üst klasör" else "← Parent folder"
                 }
             )
         )
@@ -262,7 +369,14 @@ object LocalFileBrowserDialog {
         children.filter { it.isDirectory && it.canRead() }
             .sortedBy { it.name.lowercase() }
             .forEach { d ->
-                out.add(BrowserEntry.Folder(d, "[Klasör] ${d.name}"))
+                out.add(
+                    BrowserEntry.Folder(
+                        dir = d,
+                        title = d.name,
+                        subtitle = null,
+                        badge = if (isTr) "Klasör" else "Folder"
+                    )
+                )
             }
 
         children.filter {
@@ -271,7 +385,14 @@ object LocalFileBrowserDialog {
         }
             .sortedBy { it.name.lowercase() }
             .forEach { f ->
-                out.add(BrowserEntry.PlaylistFile(f, f.name))
+                out.add(
+                    BrowserEntry.PlaylistFile(
+                        file = f,
+                        title = f.name,
+                        subtitle = null,
+                        badge = "M3U"
+                    )
+                )
             }
         return out
     }
@@ -295,56 +416,85 @@ object LocalFileBrowserDialog {
         isTr: Boolean,
         onLoaded: (Int) -> Unit
     ) {
-        val input = EditText(context).apply {
-            hint = "https://.../playlist.m3u"
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#64748B"))
+        val root = TvUiTheme.createDialogRoot(context, padDp = 18)
+        root.addView(
+            TvUiTheme.createHeader(
+                context = context,
+                title = if (isTr) "M3U URL Adresi" else "M3U Playlist URL",
+                subtitle = if (isTr) "http:// veya https:// ile başlayan bağlantı girin" else "Enter an http:// or https:// link"
+            )
+        )
+
+        val (searchRow, pair) = TvUiTheme.createSearchRow(
+            context = context,
+            hintText = "https://.../playlist.m3u",
+            clearLabel = "✕"
+        )
+        val (input, _) = pair
+        root.addView(searchRow)
+
+        val statusText = TextView(context).apply {
+            textSize = 12f
+            setTextColor(TvUiTheme.STATUS_RED)
+            visibility = View.GONE
         }
-        val urlDialog = AlertDialog.Builder(context, R.style.Theme_SSIPTV_Dialog)
-            .setTitle(if (isTr) "M3U URL Adresi" else "M3U Playlist URL")
-            .setView(input)
-            .setPositiveButton(if (isTr) "Yükle" else "Load", null)
-            .setNegativeButton(if (isTr) "İptal" else "Cancel", null)
+        root.addView(statusText)
+
+        var urlDialog: AlertDialog? = null
+        var loading = false
+
+        val loadAction = {
+            if (!loading) {
+                val url = input.text?.toString()?.trim().orEmpty()
+                val parsed = runCatching { Uri.parse(url) }.getOrNull()
+                val scheme = parsed?.scheme?.lowercase()
+                val host = parsed?.host
+                if ((scheme != "http" && scheme != "https") || host.isNullOrBlank()) {
+                    statusText.text = if (isTr) "Geçerli http:// veya https:// adresi girin." else "Enter a valid http:// or https:// URL."
+                    statusText.visibility = View.VISIBLE
+                } else {
+                    loading = true
+                    statusText.setTextColor(TvUiTheme.TEXT_SECONDARY)
+                    statusText.text = if (isTr) "Liste indiriliyor..." else "Downloading playlist..."
+                    statusText.visibility = View.VISIBLE
+                    scope.launch {
+                        val count = withContext(Dispatchers.IO) {
+                            runCatching { store.saveFromUrl(url) }.getOrDefault(0)
+                        }
+                        loading = false
+                        if (urlDialog?.isShowing != true) return@launch
+                        if (count > 0) {
+                            urlDialog?.dismiss()
+                            onLoaded(count)
+                        } else {
+                            statusText.setTextColor(TvUiTheme.STATUS_RED)
+                            statusText.text = if (isTr) "Liste indirilemedi veya boş." else "Failed to load playlist or empty."
+                        }
+                    }
+                }
+            }
+        }
+
+        root.addView(
+            TvUiTheme.createFooterRow(
+                context = context,
+                buttons = listOf(
+                    (if (isTr) "İptal" else "Cancel") to { urlDialog?.dismiss() },
+                    (if (isTr) "Yükle" else "Load") to loadAction
+                )
+            )
+        )
+
+        urlDialog = AlertDialog.Builder(context, R.style.Theme_SSIPTV_Dialog)
+            .setView(root)
             .create()
         activeUrlDialog = urlDialog
         urlDialog.setOnDismissListener {
             if (activeUrlDialog === urlDialog) activeUrlDialog = null
         }
         urlDialog.show()
-
-        val loadBtn = urlDialog.getButton(AlertDialog.BUTTON_POSITIVE)
-        loadBtn.setOnClickListener {
-            val url = input.text?.toString()?.trim().orEmpty()
-            val parsed = runCatching { Uri.parse(url) }.getOrNull()
-            val scheme = parsed?.scheme?.lowercase()
-            val host = parsed?.host
-            if ((scheme != "http" && scheme != "https") || host.isNullOrBlank()) {
-                Toast.makeText(
-                    context,
-                    if (isTr) "Geçerli http:// veya https:// adresi girin." else "Enter a valid http:// or https:// URL.",
-                    Toast.LENGTH_SHORT
-                ).show()
-                return@setOnClickListener
-            }
-            loadBtn.isEnabled = false
-            scope.launch {
-                val count = withContext(Dispatchers.IO) {
-                    runCatching { store.saveFromUrl(url) }.getOrDefault(0)
-                }
-                if (!urlDialog.isShowing) return@launch
-                loadBtn.isEnabled = true
-                if (count > 0) {
-                    urlDialog.dismiss()
-                    onLoaded(count)
-                } else {
-                    Toast.makeText(
-                        context,
-                        if (isTr) "Liste indirilemedi veya boş." else "Failed to load playlist or empty.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }
+        TvUiTheme.applyDialogWidth(urlDialog, context, wide = false)
+        input.requestFocus()
     }
 
     private fun scanM3uFiles(): List<File> {

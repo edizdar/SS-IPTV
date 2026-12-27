@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tr.dizdar.ssiptv.adblock.AdBlocker
 import tr.dizdar.ssiptv.bridge.ApplicationBridge
 import tr.dizdar.ssiptv.bridge.DeviceInfoProvider
 import tr.dizdar.ssiptv.livetv.FamelackRepository
@@ -173,5 +174,60 @@ class BridgeAndUtilsTest {
         assertEquals("24 TV", channels[0].name)
         assertEquals("TR", channels[0].countryCode)
         assertEquals(2, channels[0].streamUrls.size)
+    }
+
+    @Test
+    fun adBlocker_matchesTvJsUrlOnly() {
+        assertTrue(AdBlocker.isTvScriptUrl("https://app.ss-iptv.com/tv.js"))
+        assertTrue(AdBlocker.isTvScriptUrl("http://app.ss-iptv.com/tv.js?v=123"))
+        assertFalse(AdBlocker.isTvScriptUrl("https://app.ss-iptv.com/other.js"))
+        assertFalse(AdBlocker.isTvScriptUrl("https://example.com/tv.js"))
+        assertFalse(AdBlocker.isTvScriptUrl(""))
+    }
+
+    @Test
+    fun adBlocker_blocksAdAndTelemetryHostsAndAllowsCoreHosts() {
+        // Blocked ad/tracking URLs
+        assertTrue(AdBlocker.isBlockedAdUrl("https://imasdk.googleapis.com/js/sdkloader/ima3.js"))
+        assertTrue(AdBlocker.isBlockedAdUrl("https://ads.adfox.ru/12345/getCode"))
+        assertTrue(AdBlocker.isBlockedAdUrl("https://an.yandex.ru/system/context.js"))
+        assertTrue(AdBlocker.isBlockedAdUrl("https://securepubads.g.doubleclick.net/gampad/ads"))
+        assertTrue(AdBlocker.isBlockedAdUrl("https://yastatic.net/pcode/adfox/loader.js"))
+        assertTrue(AdBlocker.isBlockedAdUrl("https://vk.com/rtrg?p=123"))
+        assertTrue(AdBlocker.isBlockedAdUrl("http://api.ss-iptv.com/log/"))
+
+        // Allowed core SS IPTV & playlist URLs
+        assertFalse(AdBlocker.isBlockedAdUrl("https://app.ss-iptv.com/tv.js"))
+        assertFalse(AdBlocker.isBlockedAdUrl("https://api.ss-iptv.com/tv/"))
+        assertFalse(AdBlocker.isBlockedAdUrl("https://epg.ss-iptv.com/epg.json"))
+        assertFalse(AdBlocker.isBlockedAdUrl("https://img.ss-iptv.com/?action=getChannelLogo&id=1"))
+        assertFalse(AdBlocker.isBlockedAdUrl("https://cloud-api.yandex.net/v1/disk/public/resources/download"))
+        assertFalse(AdBlocker.isBlockedAdUrl("https://raw.githubusercontent.com/famelack/famelack-data/main/tv/countries_metadata.json"))
+        assertFalse(AdBlocker.isBlockedAdUrl("http://127.0.0.1:8977/local.m3u"))
+        assertFalse(AdBlocker.isBlockedAdUrl("https://stream.example.com/live/channel.m3u8"))
+    }
+
+    @Test
+    fun adBlocker_patchesTvJsWithArbitraryMinifiedNames() {
+        val sample = """
+            var x={serviceCall:function(p1,p2,p3,p4,cb){run(p1,cb)},getAdContent:function(d,e,l,o){load(l)},getLoadAdContentHandler:function(ev){if(ev.ok){showAd()}}};
+        """.trimIndent()
+        val patched = AdBlocker.patchTvJs(sample)
+        assertTrue(patched.contains("""if(p1&&"getAd"==p1.action){setTimeout(function(){cb({success:!1,list:[]})},0);return;}"""))
+        assertTrue(patched.contains("""null!=d&&null!=e&&d.dispatchEvent(e);return;"""))
+        assertTrue(patched.contains("""getLoadAdContentHandler:function(ev){if(!1&&"""))
+    }
+
+    @Test
+    fun adBlocker_removesShortcutCodeAndOpenTvTile() {
+        val sample = """
+            showHandler:function(a){this.view.lblInfo.set_text(this.getShortCutInfo(z.getInstance().get_deviceId()));};
+            if("home"==a.data.type){this.view.btnNewsSearch.get_glyph().set_frame(2);for(var e=v.get("main.tiles.layout",{}),g=[],h=0;null!=t.field(e,h);)g.push(t.field(e,h++));e=0;for(h=c.length<g.length?c.length:g.length;e<h;){d[e]=g[e++]}}
+        """.trimIndent()
+        val patched = AdBlocker.patchTvJs(sample)
+        assertTrue(patched.contains("""lblInfo.set_text("");"""))
+        assertFalse(patched.contains("getShortCutInfo"))
+        assertTrue(patched.contains("c=c.filter(function(x)"))
+        assertTrue(patched.contains("""tl!=="open tv""""))
     }
 }

@@ -53,6 +53,7 @@ class ExoMediaPlayer(
         this.surfaceView = surfaceView
         this.textureView = textureView
         player?.let { p ->
+            p.clearVideoSurface()
             if (textureView != null) {
                 p.setVideoTextureView(textureView)
             } else if (surfaceView != null) {

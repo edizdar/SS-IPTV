@@ -10,8 +10,8 @@ android {
         applicationId = "tr.dizdar.ssiptv"
         minSdk = 21
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 12
+        versionName = "1.3.8"
     }
 
     flavorDimensions += "edition"

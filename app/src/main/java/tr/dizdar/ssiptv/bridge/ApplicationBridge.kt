@@ -172,14 +172,15 @@ class ApplicationBridge private constructor() {
     }
 
     fun sendEvent(type: String, data: JSONObject): Boolean {
-        val webView = webViewRef?.get() ?: return false
         val payload = buildEventJson(type, data)
         val escaped = escapeJsString(payload)
         val script =
             "if (typeof _ssiptv_androidTV_handler === 'function') { _ssiptv_androidTV_handler('$escaped'); }"
 
+        if (webViewRef?.get() == null) return false
         mainHandler.post {
-            webView.evaluateJavascript(script, null)
+            val webView = webViewRef?.get() ?: return@post
+            runCatching { webView.evaluateJavascript(script, null) }
         }
         return true
     }
@@ -262,6 +263,7 @@ class ApplicationBridge private constructor() {
     fun getAppVersionInfo(): String = appVersionInfoProvider?.invoke() ?: "{}"
 
     fun destroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         mediaController?.release()
         mediaController = null
         onOpenLiveTv = null

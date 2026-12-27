@@ -5,23 +5,24 @@
 <h1 align="center">SS IPTV (Modern Android TV & Mobile)</h1>
 
 <p align="center">
-  <strong>Sürüm / Version:</strong> <code>v1.3.0</code> &nbsp;|&nbsp;
+  <strong>Sürüm / Version:</strong> <code>v1.3.8</code> &nbsp;|&nbsp;
   <strong>Lisans / License:</strong> <a href="LICENSE">MIT</a> &nbsp;|&nbsp;
-  <a href="https://github.com/edizdar/SS-IPTV/releases/latest"><strong>İndir / Download APK</strong></a>
+  <a href="https://github.com/edizdar/SS-IPTV/releases/latest"><strong>İndir / Download APK</strong></a> &nbsp;|&nbsp;
+  <a href="https://github.com/edizdar/SS-IPTV/wiki"><strong>Wiki / Rehber</strong></a>
 </p>
 
 <p align="center">
   <img src="docs/screenshots/main-screen.png" alt="Ana Ekran / Main Screen" width="24%" />
-  <img src="docs/screenshots/live-tv-dialog.png" alt="Canlı TV İzle / Watch Live TV" width="24%" />
-  <img src="docs/screenshots/settings-update-edapps.png" alt="Ayarlar Güncelleme & ED Uygulamaları / Settings Update & ED Apps" width="24%" />
-  <img src="docs/screenshots/ed-apps-store.png" alt="ED Uygulamaları Mağazası / ED Apps Store" width="24%" />
+  <img src="docs/screenshots/live-tv-countries.png" alt="Canlı TV Ülkeler / Live TV Countries" width="24%" />
+  <img src="docs/screenshots/live-tv-dialog.png" alt="Canlı TV Kanallar / Live TV Channels" width="24%" />
+  <img src="docs/screenshots/live-tv-player.png" alt="Canlı TV Yarı Saydam Yan Liste / Live TV Side Drawer" width="24%" />
 </p>
 
 ---
 
 ## Türkçe (TR)
 
-Bu proje, **[SS IPTV](https://ss-iptv.com)** (`https://ss-iptv.com`) için hazırlanmış orijinal Android TV uygulamasının (`SS_IPTV_v1.0.apk`) arayüzü, eşleştirme kodu ve web/JavaScript köprü protokolü korunarak modern Android, Android TV, Google TV, TV Box, telefon ve tablet cihazlar için **güncellenmiş, iyileştirilmiş ve ek özelliklerle geliştirilmiş** halidir. Tek depoda iki farklı sürüm sunulur:
+Bu proje, **[SS IPTV](https://ss-iptv.com)** (`https://ss-iptv.com`) için hazırlanmış orijinal Android TV uygulamasının (`SS_IPTV_v1.0.apk`) arayüzü ve web/JavaScript köprü protokolü korunarak modern Android, Android TV, Google TV, TV Box, telefon ve tablet cihazlar için **reklamsız, güncellenmiş, iyileştirilmiş ve ek özelliklerle geliştirilmiş** açık kaynak (MIT) sürümüdür. Tek depoda iki farklı sürüm sunulur:
 
 | Sürüm | Paket Adı | Oynatıcı Motoru | Boyut | Kullanım Amacı |
 | :--- | :--- | :--- | :--- | :--- |
@@ -29,26 +30,31 @@ Bu proje, **[SS IPTV](https://ss-iptv.com)** (`https://ss-iptv.com`) için hazı
 | **Lite** | `tr.dizdar.ssiptv.lite` | **Media3 ExoPlayer 1.5.1** | ~7 MB | Yalnızca güncel yayınlar (HLS, DASH, RTSP, H.264/H.265/AAC), hafif APK |
 
 ### Öne Çıkan Özellikler
-- **Canlı TV İzle (Famelack — 176 Ülke):** Ana Ekrandaki **Canlı TV İzle** düğmesiyle [Famelack](https://github.com/famelack/famelack-data) açık veri kaynağından 176 ülkenin canlı TV kanallarına doğrudan erişilir (`TR` en üstte sabitlenir, son seçilen ülke hatırlanır). Sol panelde ülkeler, sağ panelde kanallar ve üstte anlık arama kutusu ile kumandadan tek tuşla geçiş yapılır; yayın hatasında otomatik yedek akış denenir.
-- **Orijinal SS IPTV Arayüzü, İkonu & Çoklu Dil:** Orijinal uygulama ikonu ve TV banner'ı korundu. `https://app.ss-iptv.com/tv.js` (yedek `http://`) üzerinden tüm resmi SS IPTV dilleri eksiksiz çalışır; ilk kurulumdaki EULA ve 12 ülkelik sağlayıcı sihirbazı otomatik atlanarak doğrudan Ana Ekran açılır.
-- **Android 5.0–16+ Uyumluluğu:** `minSdk 21` – `targetSdk 36` (Android 5–16+). Hybrid sürüm `arm64-v8a` ve `armeabi-v7a` mimarilerini içerir.
-- **Dahili Yerel M3U / M3U8 Yöneticisi:** Ana Ekrandaki **Yerel IPTV Listesi** düğmesiyle cihaz depolamasındaki `.m3u` / `.m3u8` dosyaları otomatik taranır; dosya yöneticisi olmayan Android TV'lerde bile çalışan dahili **Yerel Dosya Seçicisi (Klasör Gezgini)**, URL'den yükleme ve yerel HTTP yayını (`http://127.0.0.1:8977/local.m3u`) sunulur.
-- **Tam Ekran Oynatıcı OSD & Kanal Değiştirme:** Yerel listeden veya Canlı TV'den açılan yayınlarda tam ekran üzerinde `◀ Önceki`, `⏸ Duraklat`, `☰ Ülke / Kanal` (veya `☰ Liste`), `Sonraki ▶`, `✕ Kapat` denetimleri ile kumandadan `CH+` / `CH-` / `Yön` / `OK` / `Geri` tuşlarıyla hızlı kanal geçişi sağlanır.
-- **Düşük İnternet Hızlarına Uyumlu Oynatma:** ExoPlayer için 15s–50s tampon, 5 otomatik yeniden deneme ve 20s bağlantı/okuma zaman aşımı; LibVLC için `2000ms` ağ önbelleği ve otomatik yeniden bağlanma (`--http-reconnect`) yapılandırıldı.
-- **Akıllı Otomatik Oynatıcı Motoru:** Hybrid sürümde varsayılan **Oto** mod yayınları en hızlı motor olan Media3 ExoPlayer ile açar; kodek/akış hatasında otomatik LibVLC'ye geçer.
-- **TV Kumandası Odak Yönetimi:** Alt hızlı erişim çubuğu, menüler ve listeler için yüksek kontrastlı odak çerçeveleri ve yakalama fazlı (`capture-phase`) D-pad yönlendirmesi eklendi.
-- **Uygulama İçi Güncelleme & ED Uygulamaları Mağazası:** SS IPTV **Ayarlar (`⚙`)** sol menüsünün en altında ve **Oynatıcı & Bilgi** menüsünde yer alan **Güncelleme (Sürüm Kontrolü)** ile yeni sürüm doğrudan uygulama içinden (`%` ilerlemeli `FileProvider` kurulumuyla) indirilir; **ED Uygulamaları (Mağaza)** ise `github.com/edizdar` üzerindeki tüm APK uygulamalarını otomatik listeleyip tek tıkla kurar.
+- **3 Katmanlı Reklam Engelleme:** Resmi uzaktan yüklenen `app.ss-iptv.com/tv.js` paketindeki açılış video reklamları (`getAd`, `VAST`, `AdFox`, `Google IMA`), takip istekleri (`api.ss-iptv.com/log/`) ve banner iframe öğeleri engellenir. Uygulama reklamsız doğrudan Ana Ekran ile açılır.
+- **Sade ve Uyumlu 3'lü Ana Ekran:** Gereksiz `TV'yi Aç` karosu ve alttaki kısayol kodu (`UVBTJIxRUFs`) kaldırıldı. Soldan sağa 3 eşit karo (**Oynatma Listem** | **Yerel Liste** | **Canlı TV**) ve sağ üstte `Yenile` düğmesinin yanında **Menü** düğmesi yer alır. Karışmaması için **Oynatma Listem** karosunda SS IPTV logosu gösterilir.
+- **Canlı TV (Famelack — 175+ Ülke, 2 Aşamalı Izgara):** **Canlı TV** karosundan önce 4 sütunlu **Ülkeler** ızgarası (`TR` en üstte sabitlenir, son seçilen ülke kısayol olarak gösterilir), ülke seçildiğinde ise 4 sütunlu **Kanallar** ızgarası açılır.
+- **Yarı Saydam Sol Yan Kanal Listesi & Çoklu Kaynak Seçimi:** Canlı yayın izlerken alt menüden **Kanallar** seçildiğinde sağdaki yayın karartılmadan solda yarı saydam, tek satırlı sıkı kanal listesi (aynı anda ~14 kanal) açılır. Birden fazla kaynağı olan kanallarda alt menüdeki **`Kaynaklar (1/2)`** düğmesinden veya yan listede **uzun OK** ile açılan küçük seçici pencereden kaynak değiştirilir.
+- **Dahili Yerel M3U / M3U8 Yöneticisi:** **Yerel Liste** karosu önce **M3U Listesi Ekle** penceresini açar (en üstte tek tıkla **Aktif Liste**, altında otomatik taranan `.m3u` / `.m3u8` dosyaları, dosya yöneticisi gerektirmeyen **Klasörler** gezgini ve **URL Ekle**). Seçilen liste 4 sütunlu kanal ızgarasında arama kutusuyla açılır ve `http://127.0.0.1:8977/local.m3u` üzerinden de sunulur.
+- **Akıllı TV Kumandası (D-pad) Yönetimi:** `tv.js`'in gerçek odak sinyalleri okunur; her an yalnızca **tek** seçili öğe net çerçeveyle vurgulanır. Gizli alt menüyü **OK** ile açarken yanlışlıkla kanal değişmesi engellendi; yan listeden **Geri** tuşu doğrudan yayına döndürür.
+- **Düşük İnternet Hızlarına Uyumlu Hibrit Oynatıcı:** ExoPlayer için 15s–50s tampon, 5 otomatik yeniden deneme ve 20s zaman aşımı; LibVLC için `2000ms` ağ önbelleği ve `--http-reconnect`. Hybrid sürümde **Oto** mod kodek/akış hatasında otomatik LibVLC'ye geçer.
+- **Uygulama İçi Güncelleme & ED Uygulamaları Mağazası:** **Menü** ve SS IPTV **Ayarlar (`⚙`)** alt çubuğundaki **Güncelleme** (ilerleme çubuklu atomik `FileProvider` APK kurulumu) ve **ED Uygulamaları** (30 dk kalıcı önbellekli `github.com/edizdar` APK mağazası).
+- **Android 5.0–16+ Uyumluluğu:** `minSdk 21` – `targetSdk 36`. Hybrid sürüm `arm64-v8a` ve `armeabi-v7a` mimarilerini destekler.
 
-### v1.3.0 Yenilikleri
-- **Ayarlar Altına Güncelleme & ED Uygulamaları:** SS IPTV **Ayarlar (`⚙`)** sol menüsünde `Bilgi` altına **Güncelleme (Sürüm Kontrolü)** ve **ED Uygulamaları (Mağaza)** eklendi; `Oynatıcı & Bilgi` menüsünde de **Güncelleme** bölümü ayrılıp uygulama içi APK indirme/kurulum (`FileProvider`) eklendi.
-- **Yardım (`?`) Ekranı Düzeltmesi:** Yardım sol menüsündeki tüm başlıkların (`Nasıl Başlamalı?`, `Sıkça Sorulan Sorular`, `Ana Ekran`, `Oynatma Listeleri`, `Ayarlar`, `İletişim`), sayfalama oklarının ve kaydırma oklarının orijinal `tv.js` içeriğiyle eksiksiz çalışması sağlandı.
+### v1.3.8 Değişiklik Özeti (v1.3.0 → v1.3.8)
+- **Reklamsız Açılış:** `AdBlocker.kt` + `WebViewClient.shouldInterceptRequest` + CSS kuralıyla `tv.js` içindeki Rusça açılış reklamları (`getAd`/`VAST`/`AdFox`/`IMA`) ve takip istekleri engellendi.
+- **Yenilenen Ana Ekran:** `TV'yi Aç` ve alt kısayol kodu kaldırıldı; `Oynatma Listem` karosuna SS IPTV logosu konuldu; **Oynatma Listem | Yerel Liste | Canlı TV** 3 eşit karo tek satıra ve **Menü** sağ üst araç çubuğuna taşındı; tek odaklı net kumanda geçişi sağlandı.
+- **Izgara Görünüm & M3U Akışı:** Canlı TV **Ülkeler → Kanallar** ve **Yerel Liste** 4 sütunlu tam ızgaraya (`GridView`) çevrildi; `Yerel Liste` önce `Aktif Liste` kartlı M3U seçici penceresini açar.
+- **Yarı Saydam Yan Liste & Kaynak Seçici:** Yayın sırasında sol tarafta yarı saydam tek satırlı kanal listesi (`LiveTvSideDrawer`), `Geri` tuşu koruması, OSD düğme sırası (**`Kanallar` | `Kaynaklar` | `‹ Önceki` | `Sonraki ›` | `Duraklat` | `Kapat`**), küçük kaynak seçici penceresi ve OK bırakma kanal atlama düzeltmesi eklendi.
+- **Tema & Kararlılık İyileştirmeleri:** Mat koyu gri + SS IPTV turkuazı (`TvUiTheme.kt`) tüm pencerelere uygulandı; `ApplicationBridge`, `ExoMediaPlayer`, `MediaController`, `LocalPlaylistStore`, `LocalHttpServer` ve `UpdateChecker` (atomik `.tmp` indirme + 30 dk ED Apps önbelleği) sertleştirildi.
 
 ### Kurulum ve Kullanım Adımları
-1. [GitHub Releases](https://github.com/edizdar/SS-IPTV/releases/latest) sayfasından ihtiyacınıza göre **Hybrid** (`SS-IPTV-Hybrid-v1.3.0-debug.apk`) veya **Lite** (`SS-IPTV-Lite-v1.3.0-debug.apk`) dosyasını indirin.
-2. Android TV, TV Box veya telefon/tablet cihazınızda **"Bilinmeyen Kaynaklar"** kurulumuna izin verip APK'yı yükleyin (iki sürüm farklı paket adına sahip olduğu için yan yana kurulabilir).
-3. Uygulamayı açtığınızda doğrudan Ana Ekran ve eşleştirme kodunuz görüntülenir.
-4. Dünya kanallarını izlemek için alt çubuktaki **Canlı TV İzle** düğmesine basın; sol panelden ülke, sağ panelden kanal seçip `OK` ile yayını başlatın. Yayın sırasında `CH+` / `CH-` veya OSD üzerinden kanal ve ülke değiştirebilirsiniz.
-5. Kendi `.m3u` / `.m3u8` listeleriniz için **Yerel IPTV Listesi** düğmesini, motor/dil (`TR` / `EN`) ve önbellek araçları için **Oynatıcı & Bilgi** düğmesini (veya kumandadaki `Menu` / `Info` / `Settings` tuşunu) kullanın.
+Detaylı rehber için **[GitHub Wiki — Kullanım Rehberi (TR)](https://github.com/edizdar/SS-IPTV/wiki/Kullanim-Rehberi-TR)** sayfasına da göz atabilirsiniz.
+
+1. [GitHub Releases](https://github.com/edizdar/SS-IPTV/releases/latest) sayfasından **Hybrid** (`SS-IPTV-Hybrid-v1.3.8-debug.apk`) veya **Lite** (`SS-IPTV-Lite-v1.3.8-debug.apk`) dosyasını indirin.
+2. Android TV, TV Box veya telefon/tablet cihazınızda **"Bilinmeyen Kaynaklar"** kurulumuna izin verip APK'yı yükleyin (iki sürüm yan yana kurulabilir).
+3. Uygulama açıldığında doğrudan reklamsız **Ana Ekran** gelir: **Oynatma Listem**, **Yerel Liste**, **Canlı TV** ve sağ üstte **Menü**.
+4. Dünya kanalları için **Canlı TV**'den ülke ve kanal seçin. Yayın sırasında **OK** ile alt menüyü açıp **Kanallar** (yarı saydam sol liste), **Kaynaklar** (çoklu kaynak seçici) veya **Önceki / Sonraki** düğmelerini kullanın.
+5. Kendi `.m3u` / `.m3u8` listeleriniz için **Yerel Liste**'yi; dil (`TR` / `EN`), oynatıcı motoru, güncelleme ve ED Uygulamaları için sağ üstteki **Menü** düğmesini kullanın.
 
 ### Kaynaktan Derleme
 ```bash
@@ -58,14 +64,14 @@ cd SS-IPTV
 # Windows: .\gradlew.bat testHybridDebugUnitTest testLiteDebugUnitTest assembleHybridDebug assembleLiteDebug
 ```
 Çıktı APK'lar:
-- `app/build/outputs/apk/hybrid/debug/SS-IPTV-Hybrid-v1.3.0-debug.apk`
-- `app/build/outputs/apk/lite/debug/SS-IPTV-Lite-v1.3.0-debug.apk`
+- `app/build/outputs/apk/hybrid/debug/SS-IPTV-Hybrid-v1.3.8-debug.apk`
+- `app/build/outputs/apk/lite/debug/SS-IPTV-Lite-v1.3.8-debug.apk`
 
 ---
 
 ## English (EN)
 
-This project is an **updated, improved, and feature-enhanced** Android & Android TV build of the original **[SS IPTV](https://ss-iptv.com)** (`https://ss-iptv.com`) application (`SS_IPTV_v1.0.apk`), preserving the official SS IPTV interface, pairing code, and web/JavaScript bridge protocol while adding modern codecs, Android 16 support, local M3U management, and built-in Live TV. Two editions are provided in a single repository:
+This project is an **ad-free, updated, and feature-enhanced** open-source (MIT) Android & Android TV build of the original **[SS IPTV](https://ss-iptv.com)** (`https://ss-iptv.com`) app (`SS_IPTV_v1.0.apk`), preserving the core SS IPTV interface and JS bridge while adding modern codecs, Android 16 support, local M3U management, and built-in worldwide Live TV. Two editions are provided in one repository:
 
 | Edition | Package Name | Player Engine | Size | Best For |
 | :--- | :--- | :--- | :--- | :--- |
@@ -73,26 +79,31 @@ This project is an **updated, improved, and feature-enhanced** Android & Android
 | **Lite** | `tr.dizdar.ssiptv.lite` | **Media3 ExoPlayer 1.5.1** | ~7 MB | Modern streams only (HLS, DASH, RTSP, H.264/H.265/AAC), lightweight APK |
 
 ### Key Features
-- **Watch Live TV (Famelack — 176 Countries):** Open **Watch Live TV** on the Main Screen to browse live streams from 176 countries via [Famelack](https://github.com/famelack/famelack-data) (`TR` pinned first, remembers last country). Two-pane **Countries / Channels** layout with instant search and automatic fallback to backup stream URLs.
-- **Original SS IPTV UI, Icon & Multi-Language Support:** Preserves the original app icon and TV banner. Loads `https://app.ss-iptv.com/tv.js` (with `http://` fallback), keeping all official SS IPTV languages intact while auto-skipping the legacy EULA and 12-country wizard straight to the Main Screen.
-- **Android 5.0–16+ Compatibility:** `minSdk 21` – `targetSdk 36` (Android 5–16+). Hybrid bundles both `arm64-v8a` (64-bit) and `armeabi-v7a` (32-bit) native libraries.
-- **Built-in Local M3U / M3U8 Manager:** Auto-scans device storage for `.m3u` / `.m3u8` playlists, includes a built-in folder browser (**Local File Picker**) that works even on Android TV boxes without a system file manager, supports HTTP/HTTPS URL loading, and exposes `http://127.0.0.1:8977/local.m3u`.
-- **Full-Screen Player OSD & Channel Zapping:** Interactive OSD (`◀ Previous`, `⏸ Pause`, `☰ Country / Ch` or `☰ List`, `Next ▶`, `✕ Close`) with `CH+` / `CH-` / D-pad / `OK` / `Back` remote support.
-- **Low-Bandwidth & Slow-Network Tuning:** Configured ExoPlayer with 15s–50s buffering, 5 automatic retries, and 20s connect/read timeouts, plus LibVLC `2000ms` network caching and `--http-reconnect`.
-- **Auto-Fallback Hybrid Playback:** Hybrid defaults to **Auto** mode, starting streams on Media3 ExoPlayer and automatically falling back to LibVLC on codec/stream errors.
-- **TV Remote D-pad Focus Navigation:** Capture-phase D-pad navigation for the bottom quick bar and high-contrast focus borders across menus and playlists.
-- **In-App Updater & ED Apps Store:** Dedicated **Update (Check & Install)** and **ED Apps (GitHub Store)** entries at the bottom of SS IPTV's **Settings (`⚙`)** sidebar and in **Player & Info**, supporting direct APK download (`%` progress via `FileProvider`) and automatic discovery of all `.apk` releases on `github.com/edizdar`.
+- **3-Layer Ad Blocking:** Neutralizes startup video ads (`getAd`, `VAST`, `AdFox`, `Google IMA`), telemetry (`api.ss-iptv.com/log/`), and banner iframes injected by the remote `app.ss-iptv.com/tv.js` bundle, opening straight to the Home Screen.
+- **Clean 3-Tile Home Row:** Removed the default `Open TV` tile and bottom shortcut code (`UVBTJIxRUFs`). Shows three equal tiles side by side (**My Playlist** | **Local List** | **Live TV**) and a native-style **Menu** button in the top-right toolbar. Replaces the bar-chart icon on **My Playlist** with the SS IPTV logo for clarity.
+- **Live TV (Famelack — 175+ Countries, Two-Step Grid):** Browse a 4-column **Countries** grid (`TR` pinned first, last country shortcut) and drill into a 4-column **Channels** grid.
+- **Translucent Left Side Drawer & Multi-Source Picker:** Pressing **Channels** on the playback OSD opens a compact single-line translucent side drawer (~14 visible channels) without dimming the video. Multi-source channels include a **`Sources (1/2)`** OSD button and long-OK picker popup.
+- **Built-in Local M3U / M3U8 Manager:** **Local List** opens the M3U picker hub first (with an **Active List** button on top, auto-scanned storage files, built-in **Folders** browser, and **Add URL**). Selected playlists open in a searchable 4-column channel grid and are served at `http://127.0.0.1:8977/local.m3u`.
+- **Reliable TV Remote (D-pad) Focus:** Reads native `tv.js` focus indicators directly so only **one** element is ever highlighted. Pressing **OK** to reveal the OSD no longer skips channels, and **Back** in the side drawer returns cleanly to the live stream.
+- **Slow-Network Tuning & Hybrid Auto-Fallback:** ExoPlayer 15s–50s buffer, 5 retries, and 20s timeouts; LibVLC `2000ms` cache and `--http-reconnect`. Hybrid defaults to **Auto** mode (ExoPlayer → LibVLC fallback).
+- **In-App Updater & ED Apps Store:** Atomic `.tmp` APK downloads with `FileProvider` install and progress bar, plus a 30-minute cached `github.com/edizdar` APK store in **Menu** and SS IPTV **Settings (`⚙`)**.
+- **Android 5.0–16+ Compatibility:** `minSdk 21` – `targetSdk 36`. Hybrid includes `arm64-v8a` and `armeabi-v7a` native libraries.
 
-### What's New in v1.3.0
-- **Settings Update & ED Apps Store:** Added **Update (Check & Install)** (`UpdateDialog`) and **ED Apps (GitHub Store)** (`EdAppsDialog`) directly below `Information` in SS IPTV's **Settings (`⚙`)** sidebar, plus in-app APK download/install in `AppMenuDialog`.
-- **Help (`?`) Screen Restored:** Removed destructive DOM patching so all native `tv.js` Help topics, pagination arrows, and scroll controls work properly while updating only the contact email leaf node.
+### What's New in v1.3.8 (Since v1.3.0)
+- **Ad-Free Launch:** Added `AdBlocker.kt`, `WebViewClient.shouldInterceptRequest` filtering, and defensive CSS to remove remote `tv.js` startup video ads and tracking.
+- **Home Screen Redesign:** Removed `Open TV` and bottom shortcut code; added SS IPTV logo on `My Playlist`; aligned **My Playlist | Local List | Live TV** in one row with top-right **Menu** and deterministic D-pad navigation.
+- **Grid Browsers & M3U Hub:** Upgraded Live TV (**Countries → Channels**) and **Local List** to 4-column `GridView` layouts; **Local List** opens the M3U picker hub first.
+- **Side Drawer & OSD Polish:** Added translucent single-line `LiveTvSideDrawer`, Back-key guard, reordered OSD (**`Channels` | `Sources` | `‹ Prev` | `Next ›` | `Pause` | `Close`**), compact source picker popup, and OK-release channel-skip fix.
+- **Theme & Reliability:** Unified matte charcoal + teal theme (`TvUiTheme.kt`); hardened `ApplicationBridge`, `ExoMediaPlayer`, `MediaController`, `LocalPlaylistStore`, `LocalHttpServer`, and `UpdateChecker`.
 
 ### Installation & Usage Guide
-1. Download either **Hybrid** (`SS-IPTV-Hybrid-v1.3.0-debug.apk`) or **Lite** (`SS-IPTV-Lite-v1.3.0-debug.apk`) from [GitHub Releases](https://github.com/edizdar/SS-IPTV/releases/latest).
-2. Enable **Install unknown apps** on your Android TV or mobile device and install the APK (both editions use distinct package IDs and can be installed side by side).
-3. Launch the app to open the Main Screen directly with your pairing code.
-4. Select **Watch Live TV** on the bottom bar to pick a country and channel; use `CH+` / `CH-` or the OSD to switch channels or countries during playback.
-5. Select **Local IPTV Playlist** for `.m3u` / `.m3u8` files, or **Player & Info** (`Menu` / `Info` / `Settings` remote key) for menu language (`TR` / `EN`), engine selection, cache clearing, and update checks.
+See the **[GitHub Wiki — User Guide (EN)](https://github.com/edizdar/SS-IPTV/wiki/User-Guide-EN)** for full instructions.
+
+1. Download **Hybrid** (`SS-IPTV-Hybrid-v1.3.8-debug.apk`) or **Lite** (`SS-IPTV-Lite-v1.3.8-debug.apk`) from [GitHub Releases](https://github.com/edizdar/SS-IPTV/releases/latest).
+2. Allow **Install unknown apps** and install the APK (both editions can be installed side by side).
+3. Launch straight into the ad-free **Home Screen** (**My Playlist**, **Local List**, **Live TV**, and top-right **Menu**).
+4. Open **Live TV**, pick a country and channel, then press **OK** during playback to open the OSD for **Channels** (side drawer), **Sources** (picker popup), or **Prev / Next**.
+5. Use **Local List** for `.m3u` / `.m3u8` playlists and top-right **Menu** for `TR` / `EN` language, player engine, updates, and ED Apps.
 
 ### Build from Source
 ```bash
@@ -102,8 +113,8 @@ cd SS-IPTV
 # Windows: .\gradlew.bat testHybridDebugUnitTest testLiteDebugUnitTest assembleHybridDebug assembleLiteDebug
 ```
 Output APKs:
-- `app/build/outputs/apk/hybrid/debug/SS-IPTV-Hybrid-v1.3.0-debug.apk`
-- `app/build/outputs/apk/lite/debug/SS-IPTV-Lite-v1.3.0-debug.apk`
+- `app/build/outputs/apk/hybrid/debug/SS-IPTV-Hybrid-v1.3.8-debug.apk`
+- `app/build/outputs/apk/lite/debug/SS-IPTV-Lite-v1.3.8-debug.apk`
 
 ---
 
