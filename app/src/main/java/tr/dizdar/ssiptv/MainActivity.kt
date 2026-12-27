@@ -186,6 +186,11 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
                 if (playingLocalChannel) {
+                    if (localOsd.visibility == View.VISIBLE) {
+                        osdHandler.removeCallbacks(hideOsdRunnable)
+                        localOsd.visibility = View.GONE
+                        return
+                    }
                     val wasLiveTv = nativePlayMode == NativePlayMode.LIVE_TV
                     stopLocalChannel()
                     if (wasLiveTv) openLiveTv(startInChannels = true) else openLocalPlaylist()
@@ -660,15 +665,9 @@ class MainActivity : AppCompatActivity() {
                     toggleLocalPause()
                     return true
                 }
-                KeyEvent.KEYCODE_DPAD_UP -> {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (localOsd.visibility != View.VISIBLE) {
-                        switchLocalChannel(1)
-                        return true
-                    }
-                }
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (localOsd.visibility != View.VISIBLE) {
-                        switchLocalChannel(-1)
+                        showLocalOsd(focusNext = true)
                         return true
                     }
                 }

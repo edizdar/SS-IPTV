@@ -352,6 +352,7 @@
                     var dimmedSsEl = null;
                     var settingsBarFocused = false;
                     var settingsBarIndex = 0;
+                    var dimmedSettingsEl = null;
 
                     function getAppInfo(forceRefresh) {
                         if (!forceRefresh && cachedInfo) return cachedInfo;
@@ -361,7 +362,7 @@
                                 return cachedInfo;
                             }
                         } catch (e) {}
-                        return { version: "1.3.8", edition: "Hybrid", hasVlc: true, localCount: 0 };
+                        return { version: "1.3.12", edition: "Hybrid", hasVlc: true, localCount: 0 };
                     }
 
                     function findDeepestContainer(needle) {
@@ -578,10 +579,112 @@
                         eBtn.style.cssText = (settingsBarFocused && settingsBarIndex === 1) ? activeStyle : idleStyle;
                     }
 
+                    function getSettingsFocusedMenuItem() {
+                        var vh = window.innerHeight || 720;
+                        var vw = window.innerWidth || 1280;
+                        var nodes = document.querySelectorAll("div");
+                        for (var i = 0; i < nodes.length; i++) {
+                            var el = nodes[i];
+                            if (el.id && el.id.indexOf("dizdar-") === 0) continue;
+                            var bg = el.style ? (el.style.backgroundColor || "").toLowerCase() : "";
+                            if (bg.indexOf("37, 92, 129") === -1 && bg.indexOf("255c81") === -1) continue;
+                            var r = el.getBoundingClientRect();
+                            if (r.width >= 150 && r.height >= 35 && r.height <= 120 &&
+                                r.left >= 0 && r.left < vw * 0.25 && r.top >= vh * 0.08 && r.bottom <= vh * 0.85) {
+                                // Walk up ancestors because tv.js wraps the colored rectangle inside background._container
+                                var txt = "";
+                                var cur = el;
+                                for (var k = 0; k < 5 && cur; k++) {
+                                    var t = (cur.textContent || "").trim();
+                                    if (t.length > 0 && t.length < 220) {
+                                        txt = t;
+                                        break;
+                                    }
+                                    cur = cur.parentElement;
+                                }
+                                var isLastByText = (txt.indexOf("Bilgi") !== -1 ||
+                                                    txt.indexOf("Information") !== -1 ||
+                                                    txt.indexOf("Informazioni") !== -1 ||
+                                                    txt.indexOf("Informacija") !== -1 ||
+                                                    txt.indexOf("Información") !== -1 ||
+                                                    txt.indexOf("Информация") !== -1 ||
+                                                    txt.indexOf("Інформація") !== -1 ||
+                                                    txt.indexOf("Informações") !== -1 ||
+                                                    txt.indexOf("Informationen") !== -1 ||
+                                                    txt.indexOf("Informacja") !== -1 ||
+                                                    txt.indexOf("Informations") !== -1 ||
+                                                    txt.indexOf("Informace") !== -1);
+                                var isLastByPos = (r.bottom >= vh * 0.66 && r.bottom <= vh * 0.78);
+                                return {
+                                    el: el,
+                                    parent: cur,
+                                    top: Math.round(r.top),
+                                    bottom: Math.round(r.bottom),
+                                    text: txt,
+                                    isLast: (isLastByText || isLastByPos)
+                                };
+                            }
+                        }
+                        // Fallback: detect tv.js SettingsMenuListItemRenderer's visible imgStepGlow overlay
+                        var imgs = document.querySelectorAll("img");
+                        for (var m = 0; m < imgs.length; m++) {
+                            var img = imgs[m];
+                            if (!img || img.offsetParent === null) continue;
+                            var ir = img.getBoundingClientRect();
+                            if (ir.width >= 150 && ir.height >= 35 && ir.height <= 120 &&
+                                ir.left >= 0 && ir.left < vw * 0.25 && ir.top >= vh * 0.08 && ir.bottom <= vh * 0.85) {
+                                var cs = window.getComputedStyle ? window.getComputedStyle(img) : null;
+                                if (cs && (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) < 0.05)) continue;
+                                var itxt = "";
+                                var icur = img;
+                                for (var n = 0; n < 5 && icur; n++) {
+                                    var it = (icur.textContent || "").trim();
+                                    if (it.length > 0 && it.length < 220) {
+                                        itxt = it;
+                                        break;
+                                    }
+                                    icur = icur.parentElement;
+                                }
+                                var iLastPos = (ir.bottom >= vh * 0.66 && ir.bottom <= vh * 0.78);
+                                var iLastTxt = (itxt.indexOf("Bilgi") !== -1 || itxt.indexOf("Information") !== -1 || itxt.indexOf("Информация") !== -1);
+                                return {
+                                    el: img,
+                                    parent: icur,
+                                    top: Math.round(ir.top),
+                                    bottom: Math.round(ir.bottom),
+                                    text: itxt,
+                                    isLast: (iLastTxt || iLastPos)
+                                };
+                            }
+                        }
+                        return null;
+                    }
+
+                    function setSettingsBarFocus(focused, index, ssElToDim) {
+                        settingsBarFocused = focused;
+                        if (typeof index === "number") settingsBarIndex = index;
+                        if (focused) {
+                            var targetEl = ssElToDim;
+                            if (!targetEl) {
+                                var sm = getSettingsFocusedMenuItem();
+                                if (sm) targetEl = sm.el;
+                            }
+                            if (targetEl && targetEl !== dimmedSettingsEl) {
+                                if (dimmedSettingsEl) dimmedSettingsEl.style.opacity = "";
+                                dimmedSettingsEl = targetEl;
+                                dimmedSettingsEl.style.opacity = "0.18";
+                            }
+                        } else if (dimmedSettingsEl) {
+                            dimmedSettingsEl.style.opacity = "";
+                            dimmedSettingsEl = null;
+                        }
+                        updateSettingsBarFocusStyles();
+                    }
+
                     function ensureSettingsBar(isSettings, isTr) {
                         var bar = document.getElementById("dizdar-settings-bar");
                         if (!isSettings) {
-                            settingsBarFocused = false;
+                            setSettingsBarFocus(false, 0);
                             if (bar) bar.style.display = "none";
                             return;
                         }
@@ -595,8 +698,7 @@
                             updateBtn.id = "dizdar-set-update";
                             updateBtn.type = "button";
                             updateBtn.onclick = function () {
-                                settingsBarFocused = false;
-                                updateSettingsBarFocusStyles();
+                                setSettingsBarFocus(false, 0);
                                 if (window._ssiptv_androidTV && typeof window._ssiptv_androidTV.openUpdateDialog === "function") {
                                     window._ssiptv_androidTV.openUpdateDialog();
                                 }
@@ -606,8 +708,7 @@
                             edAppsBtn.id = "dizdar-set-edapps";
                             edAppsBtn.type = "button";
                             edAppsBtn.onclick = function () {
-                                settingsBarFocused = false;
-                                updateSettingsBarFocusStyles();
+                                setSettingsBarFocus(false, 0);
                                 if (window._ssiptv_androidTV && typeof window._ssiptv_androidTV.openEdApps === "function") {
                                     window._ssiptv_androidTV.openEdApps();
                                 }
@@ -662,7 +763,7 @@
                         var topMenuVisible = !!(topMenu && topMenu.style.display !== "none");
                         var settingsVisible = !!(setBar && setBar.style.display !== "none");
                         if (!mainVisible && !topMenuVisible) dizdarFocus = null;
-                        if (!settingsVisible) settingsBarFocused = false;
+                        if (!settingsVisible) setSettingsBarFocus(false, 0);
                         if (!mainVisible && !topMenuVisible && !settingsVisible) return;
 
                         var kc = ev.keyCode || ev.which;
@@ -671,19 +772,16 @@
                             if (kc === 40) { // Down -> move to ED Apps
                                 ev.preventDefault();
                                 ev.stopImmediatePropagation();
-                                settingsBarIndex = 1;
-                                updateSettingsBarFocusStyles();
+                                setSettingsBarFocus(true, 1);
                                 return;
                             }
                             if (kc === 38) { // Up -> index 0 or return to Bilgi
                                 ev.preventDefault();
                                 ev.stopImmediatePropagation();
                                 if (settingsBarIndex === 1) {
-                                    settingsBarIndex = 0;
-                                    updateSettingsBarFocusStyles();
+                                    setSettingsBarFocus(true, 0);
                                 } else {
-                                    settingsBarFocused = false;
-                                    updateSettingsBarFocusStyles();
+                                    setSettingsBarFocus(false, 0);
                                 }
                                 return;
                             }
@@ -699,11 +797,21 @@
                             if (kc === 39 || kc === 27) { // Right / Escape -> exit settings bar
                                 ev.preventDefault();
                                 ev.stopImmediatePropagation();
-                                settingsBarFocused = false;
-                                updateSettingsBarFocusStyles();
+                                setSettingsBarFocus(false, 0);
                                 return;
                             }
                             return;
+                        }
+
+                        // Deterministic Down from Settings left-menu "Bilgi" / "Information" -> Güncelleme
+                        if (settingsVisible && !settingsBarFocused && kc === 40) {
+                            var smDown = getSettingsFocusedMenuItem();
+                            if (smDown && smDown.isLast) {
+                                ev.preventDefault();
+                                ev.stopImmediatePropagation();
+                                setSettingsBarFocus(true, 0, smDown.el);
+                                return;
+                            }
                         }
 
                         if (dizdarFocus === "top_menu" && topMenuVisible) {
@@ -867,21 +975,29 @@
                                               (bodyText.indexOf("Settings") !== -1 && bodyText.indexOf("Information") !== -1 && bodyText.indexOf("General") !== -1)) &&
                                              bodyText.indexOf("Yardım") === -1 && bodyText.indexOf("Help") === -1;
 
-                            var hasMainTile = bodyText.indexOf("The Main Screen") !== -1 ||
-                                              bodyText.indexOf("Ana Ekran") !== -1 ||
-                                              bodyText.indexOf("Oynatma Listem") !== -1 ||
-                                              bodyText.indexOf("My Playlist") !== -1 ||
-                                              bodyText.indexOf("Open TV") !== -1 ||
-                                              bodyText.indexOf("TV'yi Aç") !== -1 ||
-                                              document.querySelectorAll("[class*='tile'], [class*='card']").length > 0;
+                            var hasHomeTitle = bodyText.indexOf("The Main Screen") !== -1 ||
+                                               bodyText.indexOf("Ana Ekran") !== -1 ||
+                                               bodyText.indexOf("Главный экран") !== -1 ||
+                                               bodyText.indexOf("Schermata principale") !== -1 ||
+                                               bodyText.indexOf("Pantalla principal") !== -1 ||
+                                               bodyText.indexOf("Startbildschirm") !== -1 ||
+                                               bodyText.indexOf("Écran principal") !== -1 ||
+                                               bodyText.indexOf("Ekran główny") !== -1 ||
+                                               bodyText.indexOf("Tela principal") !== -1;
+                            var isInsidePlaylist = bodyText.indexOf("Toplam:") !== -1 ||
+                                                   bodyText.indexOf("Total:") !== -1 ||
+                                                   bodyText.indexOf("Всего:") !== -1;
                             var hasSubScreen = isSettings ||
+                                               isInsidePlaylist ||
                                                bodyText.indexOf("Son Haberler") !== -1 ||
                                                bodyText.indexOf("Latest News") !== -1 ||
                                                bodyText.indexOf("Yardım") !== -1 ||
                                                bodyText.indexOf("Help") !== -1 ||
                                                bodyText.indexOf("Provider selection") !== -1 ||
-                                               bodyText.indexOf("End user license") !== -1;
-                            var isMain = hasMainTile && !hasSubScreen;
+                                               bodyText.indexOf("Sağlayıcı seçimi") !== -1 ||
+                                               bodyText.indexOf("End user license") !== -1 ||
+                                               bodyText.indexOf("Lisans sözleşmesi") !== -1;
+                            var isMain = hasHomeTitle && !hasSubScreen;
                             ensureMainOverlays(isMain, isTr, info);
                             ensureSettingsBar(isSettings, isTr);
                             patchMyPlaylistIcon(isMain);
@@ -986,9 +1102,9 @@
                             return;
                         }
                         if (patchTimer) clearTimeout(patchTimer);
-                        patchTimer = setTimeout(applyPatch, 250);
+                        patchTimer = setTimeout(applyPatch, 60);
                     });
-                    observer.observe(document.body, { childList: true, subtree: true });
+                    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
                 } catch (e) {}
             }
 
