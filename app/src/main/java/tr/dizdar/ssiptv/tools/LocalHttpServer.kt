@@ -61,53 +61,55 @@ class LocalHttpServer(
     }
 
     private fun handleClient(client: Socket) {
-        client.use { sock ->
-            sock.soTimeout = 3000
-            val input = sock.getInputStream()
-            val requestLine = readLineAscii(input) ?: return
-            var contentLength = 0
-            while (true) {
-                val header = readLineAscii(input) ?: break
-                if (header.isEmpty()) break
-                if (header.startsWith("Content-Length:", ignoreCase = true)) {
-                    contentLength = header.substringAfter(":").trim().toIntOrNull() ?: 0
+        runCatching {
+            client.use { sock ->
+                sock.soTimeout = 3000
+                val input = sock.getInputStream()
+                val requestLine = readLineAscii(input) ?: return
+                var contentLength = 0
+                while (true) {
+                    val header = readLineAscii(input) ?: break
+                    if (header.isEmpty()) break
+                    if (header.startsWith("Content-Length:", ignoreCase = true)) {
+                        contentLength = header.substringAfter(":").trim().toIntOrNull() ?: 0
+                    }
                 }
-            }
 
-            val parts = requestLine.split(" ")
-            val method = parts.getOrNull(0).orEmpty()
-            val path = parts.getOrNull(1).orEmpty().substringBefore("?")
+                val parts = requestLine.split(" ")
+                val method = parts.getOrNull(0).orEmpty()
+                val path = parts.getOrNull(1).orEmpty().substringBefore("?")
 
-            if (method.equals("GET", ignoreCase = true) && path == "/local.m3u") {
-                val m3uText = localM3uProvider?.invoke()
-                if (m3uText.isNullOrBlank()) {
-                    writeResponse(sock, "404 Not Found", "text/plain; charset=utf-8", "No local playlist loaded".toByteArray(Charsets.UTF_8))
+                if (method.equals("GET", ignoreCase = true) && path == "/local.m3u") {
+                    val m3uText = localM3uProvider?.invoke()
+                    if (m3uText.isNullOrBlank()) {
+                        writeResponse(sock, "404 Not Found", "text/plain; charset=utf-8", "No local playlist loaded".toByteArray(Charsets.UTF_8))
+                    } else {
+                        writeResponse(sock, "200 OK", "audio/x-mpegurl; charset=utf-8", m3uText.toByteArray(Charsets.UTF_8))
+                    }
+                    return
+                }
+
+                val body = if (contentLength in 1..65536) {
+                    val buf = ByteArray(contentLength)
+                    var read = 0
+                    while (read < contentLength) {
+                        val n = input.read(buf, read, contentLength - read)
+                        if (n <= 0) break
+                        read += n
+                    }
+                    String(buf, 0, read, Charsets.UTF_8)
                 } else {
-                    writeResponse(sock, "200 OK", "audio/x-mpegurl; charset=utf-8", m3uText.toByteArray(Charsets.UTF_8))
+                    ""
                 }
-                return
-            }
 
-            val body = if (contentLength in 1..65536) {
-                val buf = ByteArray(contentLength)
-                var read = 0
-                while (read < contentLength) {
-                    val n = input.read(buf, read, contentLength - read)
-                    if (n <= 0) break
-                    read += n
+                val payload = body.ifBlank { requestLine }
+                if (payload.isNotBlank()) {
+                    onMessage(payload)
                 }
-                String(buf, 0, read, Charsets.UTF_8)
-            } else {
-                ""
-            }
 
-            val payload = body.ifBlank { requestLine }
-            if (payload.isNotBlank()) {
-                onMessage(payload)
+                val jsonBytes = """{"success":true,"result":"ok"}""".toByteArray(Charsets.UTF_8)
+                writeResponse(sock, "200 OK", "application/json", jsonBytes)
             }
-
-            val jsonBytes = """{"success":true,"result":"ok"}""".toByteArray(Charsets.UTF_8)
-            writeResponse(sock, "200 OK", "application/json", jsonBytes)
         }
     }
 

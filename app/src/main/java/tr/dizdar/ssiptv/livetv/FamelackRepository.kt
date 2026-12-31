@@ -42,6 +42,11 @@ object FamelackRepository {
     private var cachedCountries: List<LiveTvCountry>? = null
     private val cachedChannelsByCountry = ConcurrentHashMap<String, List<LiveTvChannel>>()
 
+    fun hasSavedCountryCode(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return !prefs.getString(KEY_LAST_COUNTRY, null).isNullOrBlank()
+    }
+
     fun getLastCountryCode(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getString(KEY_LAST_COUNTRY, "TR")?.uppercase(Locale.US) ?: "TR"

@@ -227,7 +227,23 @@ class BridgeAndUtilsTest {
         val patched = AdBlocker.patchTvJs(sample)
         assertTrue(patched.contains("""lblInfo.set_text("");"""))
         assertFalse(patched.contains("getShortCutInfo"))
+        assertTrue(patched.contains("""window.__dizdarOnScreen&&window.__dizdarOnScreen("home");"""))
         assertTrue(patched.contains("c=c.filter(function(x)"))
         assertTrue(patched.contains("""tl!=="open tv""""))
+    }
+
+    @Test
+    fun adBlocker_keepsEmptyMyPlaylistAndHooksScreenTransitions() {
+        val sample = """
+            0<l.length&&(0<=m?this._content[m]={id:h.id,list:l,type:k}:this._content.push({id:h.id,list:l,type:k}))
+            if(null!=k&&(k.type==a&&0<this.getContentCount(k.type)||5==a&&0<e.length)){}
+            setApplicationTitle:function(a,b){this.get_platform().set_title(a)}
+            getShowPreloader:function(a){this.view.get_application().get_preloader().set_visible(a)}
+        """.trimIndent()
+        val patched = AdBlocker.patchTvJs(sample)
+        assertTrue(patched.contains("(1==k||0<l.length)&&("))
+        assertTrue(patched.contains("k.type==a&&(1==a||0<this.getContentCount(k.type))"))
+        assertTrue(patched.contains("window.__dizdarOnTitle&&window.__dizdarOnTitle(a,b);"))
+        assertTrue(patched.contains("window.__dizdarOnPreloader&&window.__dizdarOnPreloader(!!a);"))
     }
 }

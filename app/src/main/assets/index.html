@@ -13,6 +13,10 @@
             overflow: hidden;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         }
+        *, *:focus, *:focus-visible {
+            outline: none !important;
+            -webkit-tap-highlight-color: transparent !important;
+        }
         #offline-overlay {
             display: none;
             position: fixed;
@@ -80,7 +84,7 @@
             top: 12.5%;
             width: 23.75%;
             height: 28.3333%;
-            z-index: 99990;
+            z-index: 9000;
             background: linear-gradient(90deg, rgba(0,0,0,0.16) 0%, rgba(0,0,0,0) 65%), #2c4a63;
             border: none;
             border-radius: 0;
@@ -103,7 +107,7 @@
             top: 12.5%;
             width: 23.75%;
             height: 28.3333%;
-            z-index: 99990;
+            z-index: 9000;
             background: linear-gradient(90deg, rgba(0,0,0,0.16) 0%, rgba(0,0,0,0) 65%), #1f5f8b;
             border: none;
             border-radius: 0;
@@ -133,15 +137,15 @@
             width: 100%;
         }
         .dizdar-tile-icon {
-            width: 40px;
-            height: 40px;
+            width: clamp(24px, 3vw, 40px);
+            height: clamp(24px, 3vw, 40px);
             flex-shrink: 0;
             color: #ffffff;
             opacity: 0.58;
         }
         .dizdar-tile-icon-lg {
-            width: 52px;
-            height: 52px;
+            width: clamp(28px, 3.8vw, 52px);
+            height: clamp(28px, 3.8vw, 52px);
             flex-shrink: 0;
             color: #ffffff;
             opacity: 0.58;
@@ -183,7 +187,7 @@
             top: 3.0556%;
             width: 4.6875%;
             height: 8.3333%;
-            z-index: 99999;
+            z-index: 9000;
             background: rgba(64, 64, 64, 0.5);
             border: none;
             border-radius: 0;
@@ -353,6 +357,10 @@
                     var settingsBarFocused = false;
                     var settingsBarIndex = 0;
                     var dimmedSettingsEl = null;
+                    var tvScreen = "boot"; // "boot" | "home" | "settings" | "sub"
+                    var tvPreloading = false;
+                    var bootTimeMs = Date.now();
+                    var rafPending = false;
 
                     function getAppInfo(forceRefresh) {
                         if (!forceRefresh && cachedInfo) return cachedInfo;
@@ -362,7 +370,7 @@
                                 return cachedInfo;
                             }
                         } catch (e) {}
-                        return { version: "1.3.12", edition: "Hybrid", hasVlc: true, localCount: 0 };
+                        return { version: "1.3.21", edition: "Hybrid", hasVlc: true, localCount: 0 };
                     }
 
                     function findDeepestContainer(needle) {
@@ -377,6 +385,93 @@
                             }
                         }
                         return best;
+                    }
+
+                    function getVisibleTopToolbarRect() {
+                        var vh = window.innerHeight || 720;
+                        var vw = window.innerWidth || 1280;
+                        var nodes = document.querySelectorAll("div");
+                        var minLeft = null;
+                        var topVal = null;
+                        var heightVal = null;
+                        var widthVal = null;
+                        for (var i = 0; i < nodes.length; i++) {
+                            var el = nodes[i];
+                            if (el.id && el.id.indexOf("dizdar-") === 0) continue;
+                            var bg = el.style ? (el.style.backgroundColor || "").toLowerCase() : "";
+                            if (!bg || bg === "transparent") continue;
+                            var r = el.getBoundingClientRect();
+                            if (r.width >= 20 && r.width <= vw * 0.08 &&
+                                r.height >= 20 && r.height <= vh * 0.12 &&
+                                r.top >= 0 && r.top < vh * 0.12 && r.left >= vw * 0.62) {
+                                var cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
+                                if (cs && (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) < 0.05)) continue;
+                                if (minLeft === null || r.left < minLeft) {
+                                    minLeft = r.left;
+                                    topVal = r.top;
+                                    heightVal = r.height;
+                                    widthVal = r.width;
+                                }
+                            }
+                        }
+                        if (minLeft === null) return null;
+                        return { left: minLeft, top: topVal, width: widthVal, height: heightVal };
+                    }
+
+                    function getRealSsHomeTiles() {
+                        var vh = window.innerHeight || 720;
+                        var vw = window.innerWidth || 1280;
+                        var nodes = document.querySelectorAll("div");
+                        var seen = [];
+                        for (var i = 0; i < nodes.length; i++) {
+                            var el = nodes[i];
+                            if (el.id && el.id.indexOf("dizdar-") === 0) continue;
+                            if (el.offsetParent === null) continue;
+                            var r = el.getBoundingClientRect();
+                            if (r.width < vw * 0.14 || r.width > vw * 0.35) continue;
+                            if (r.height < vh * 0.16 || r.height > vh * 0.42) continue;
+                            if (r.top < vh * 0.10 || r.top > vh * 0.45) continue;
+                            if (r.left < 0 || r.right > vw + 4) continue;
+                            var txt = (el.innerText || "").trim();
+                            if (!txt) continue;
+                            var cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
+                            if (cs && (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) < 0.2)) continue;
+                            // Deduplicate overlapping nested divs at same slot
+                            var dup = false;
+                            for (var k = 0; k < seen.length; k++) {
+                                if (Math.abs(seen[k].left - r.left) < 12 && Math.abs(seen[k].top - r.top) < 12) {
+                                    dup = true;
+                                    break;
+                                }
+                            }
+                            if (!dup) {
+                                seen.push({ left: r.left, top: r.top, right: r.right, width: r.width, height: r.height });
+                            }
+                        }
+                        seen.sort(function (a, b) { return a.left - b.left; });
+                        return seen;
+                    }
+
+                    function getVisibleHeaderTitle() {
+                        var vh = window.innerHeight || 720;
+                        var vw = window.innerWidth || 1280;
+                        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
+                        var node;
+                        while ((node = walker.nextNode())) {
+                            var t = (node.nodeValue || "").trim();
+                            if (!t || t.length > 60) continue;
+                            var pe = node.parentElement;
+                            if (!pe || (pe.id && pe.id.indexOf("dizdar-") === 0)) continue;
+                            var r = pe.getBoundingClientRect();
+                            if (r.width < 10 || r.height < 8) continue;
+                            if (r.top >= 0 && r.top < vh * 0.13 && r.left >= 0 && r.left < vw * 0.65) {
+                                var cs = window.getComputedStyle ? window.getComputedStyle(pe) : null;
+                                if (cs && cs.display !== "none" && cs.visibility !== "hidden" && parseFloat(cs.opacity) > 0.2) {
+                                    return t;
+                                }
+                            }
+                        }
+                        return "";
                     }
 
                     function getSsFocusState() {
@@ -437,6 +532,10 @@
                     function setDizdarFocus(nextFocus) {
                         dizdarFocus = nextFocus;
                         if (nextFocus !== null) {
+                            var ae = document.activeElement;
+                            if (ae && ae !== document.body && (!ae.id || ae.id.indexOf("dizdar-") !== 0)) {
+                                try { ae.blur(); } catch (e) {}
+                            }
                             var ss = getSsFocusState();
                             if (ss && ss.el && ss.el !== dimmedSsEl) {
                                 if (dimmedSsEl) dimmedSsEl.style.opacity = "";
@@ -523,6 +622,96 @@
                         if (liveTile.style.display !== "flex") liveTile.style.display = "flex";
                         if (topMenu.style.display !== "flex") topMenu.style.display = "flex";
                         topMenu.title = isTr ? "Menü" : "Menu";
+
+                        // Align top-right Menü button directly to the left of tv.js's toolbar
+                        // Do not shift while one of tv.js's buttons is dimmed by our focus state
+                        if (dizdarFocus === null) {
+                            var tbRect = getVisibleTopToolbarRect();
+                            if (tbRect) {
+                                topMenu.style.left = Math.max(0, Math.round(tbRect.left - tbRect.width)) + "px";
+                                topMenu.style.top = Math.round(tbRect.top) + "px";
+                                topMenu.style.width = Math.round(tbRect.width) + "px";
+                                topMenu.style.height = Math.round(tbRect.height) + "px";
+                            }
+                        }
+
+                        // Align Local List & Live TV tiles dynamically next to real SS IPTV tiles (if any)
+                        var realTiles = getRealSsHomeTiles();
+                        var vw = window.innerWidth || 1280;
+                        var vh = window.innerHeight || 720;
+                        if (realTiles.length > 0) {
+                            var lastTile = realTiles[realTiles.length - 1];
+                            var gap = Math.max(4, Math.round(vw * 0.004));
+                            var tileW = Math.round(lastTile.width);
+                            var tileH = Math.round(lastTile.height);
+                            var tileTop = Math.round(lastTile.top);
+                            var localLeft = Math.round(lastTile.right + gap);
+                            var liveLeft = localLeft + tileW + gap;
+                            if (liveLeft + tileW > vw - 8) {
+                                tileW = Math.floor((vw - localLeft - gap - 12) / 2);
+                                liveLeft = localLeft + tileW + gap;
+                            }
+                            localTile.style.left = localLeft + "px";
+                            localTile.style.top = tileTop + "px";
+                            localTile.style.width = tileW + "px";
+                            localTile.style.height = tileH + "px";
+                            liveTile.style.left = liveLeft + "px";
+                            liveTile.style.top = tileTop + "px";
+                            liveTile.style.width = tileW + "px";
+                            liveTile.style.height = tileH + "px";
+
+                            // Replace the bar-chart icon inside the real "Oynatma Listem" tile with the SS IPTV logo
+                            var firstTile = realTiles[0];
+                            if (firstTile) {
+                                var iconNodes = document.querySelectorAll("div");
+                                var ssiptvLogoUri =
+                                    'url("data:image/svg+xml;utf8,' +
+                                    '<svg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 52%27>' +
+                                    '<polygon points=%278,4 58,4 50,16 0,16%27 fill=%27rgba(255,255,255,0.88)%27/>' +
+                                    '<polygon points=%2710,20 56,20 48,32 2,32%27 fill=%27rgba(255,255,255,0.68)%27/>' +
+                                    '<polygon points=%278,36 58,36 50,48 0,48%27 fill=%27rgba(255,255,255,0.52)%27/>' +
+                                    '</svg>")';
+                                for (var ic = 0; ic < iconNodes.length; ic++) {
+                                    var iEl = iconNodes[ic];
+                                    if (iEl.id && iEl.id.indexOf("dizdar-") === 0) continue;
+                                    var bi = iEl.style ? (iEl.style.backgroundImage || "") : "";
+                                    if (bi.indexOf("data:image/png") === -1) continue;
+                                    var ir = iEl.getBoundingClientRect();
+                                    if (ir.left >= firstTile.left - 4 && ir.right <= firstTile.left + firstTile.width * 0.52 &&
+                                        ir.top >= firstTile.top - 4 && ir.bottom <= firstTile.top + firstTile.height * 0.72 &&
+                                        ir.width >= 20 && ir.height >= 20) {
+                                        iEl.style.backgroundImage = ssiptvLogoUri;
+                                        iEl.style.backgroundRepeat = "no-repeat";
+                                        iEl.style.backgroundPosition = "center";
+                                        iEl.style.backgroundSize = "contain";
+                                    }
+                                }
+
+                                // Rename "Oynatma Listem" / "My Playlist" to "SSIPTV Listem" / "SSIPTV Playlist"
+                                var targetTitle = isTr ? "SSIPTV Listem" : "SSIPTV Playlist";
+                                var titleWalker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
+                                var tn;
+                                while ((tn = titleWalker.nextNode())) {
+                                    var tv = (tn.nodeValue || "").trim();
+                                    if (tv === "Oynatma Listem" || tv === "My Playlist") {
+                                        var tpe = tn.parentElement;
+                                        if (tpe && (!tpe.id || tpe.id.indexOf("dizdar-") !== 0)) {
+                                            tn.nodeValue = targetTitle;
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            // No SS IPTV playlist tile on this device yet -> place our 2 tiles cleanly from left
+                            localTile.style.left = "2.03125%";
+                            localTile.style.top = "14.5%";
+                            localTile.style.width = "23.75%";
+                            localTile.style.height = "28.3333%";
+                            liveTile.style.left = "26.1875%";
+                            liveTile.style.top = "14.5%";
+                            liveTile.style.width = "23.75%";
+                            liveTile.style.height = "28.3333%";
+                        }
 
                         var localTitle = isTr ? "Yerel Liste" : "Local List";
                         var localSub = info.localCount > 0
@@ -692,7 +881,7 @@
                             bar = document.createElement("div");
                             bar.id = "dizdar-settings-bar";
                             bar.style.cssText =
-                                "position:fixed;left:18px;bottom:24px;width:24%;min-width:200px;z-index:9990;display:flex;flex-direction:column;gap:6px;";
+                                "position:fixed;left:18px;bottom:24px;width:24%;min-width:200px;z-index:9000;display:flex;flex-direction:column;gap:6px;";
 
                             var updateBtn = document.createElement("button");
                             updateBtn.id = "dizdar-set-update";
@@ -731,6 +920,78 @@
                             if (eBtn.textContent !== nextEd) eBtn.textContent = nextEd;
                         }
                     }
+
+                    function hideMainOverlaysImmediate() {
+                        setDizdarFocus(null);
+                        var localTile = document.getElementById("dizdar-tile-local");
+                        var liveTile = document.getElementById("dizdar-tile-livetv");
+                        var topMenu = document.getElementById("dizdar-top-menu");
+                        if (localTile) localTile.style.display = "none";
+                        if (liveTile) liveTile.style.display = "none";
+                        if (topMenu) topMenu.style.display = "none";
+                    }
+
+                    function scheduleSync() {
+                        applyPatch();
+                        if (!rafPending && typeof window.requestAnimationFrame === "function") {
+                            rafPending = true;
+                            window.requestAnimationFrame(function () {
+                                rafPending = false;
+                                applyPatch();
+                            });
+                        }
+                    }
+
+                    window.__dizdarOnPreloader = function (active) {
+                        tvPreloading = !!active;
+                        if (tvPreloading) {
+                            hideMainOverlaysImmediate();
+                        } else {
+                            scheduleSync();
+                        }
+                    };
+
+                    window.__dizdarOnScreen = function (screen) {
+                        tvScreen = screen || "sub";
+                        if (tvScreen === "home") {
+                            window.__dizdarHomeReady = true;
+                            tvPreloading = false;
+                            scheduleSync();
+                        } else {
+                            hideMainOverlaysImmediate();
+                            scheduleSync();
+                        }
+                    };
+
+                    var HOME_TITLES = [
+                        "The Main Screen", "Ana Ekran", "Главный экран",
+                        "Schermata principale", "Pantalla principal",
+                        "Startbildschirm", "Écran principal", "Ekran główny",
+                        "Tela principal", "Головний екран", "Hlavní obrazovka"
+                    ];
+
+                    window.__dizdarOnTitle = function (titleArg, args) {
+                        var raw = Array.isArray(titleArg) ? titleArg.join("|") : String(titleArg || "");
+                        if (raw.indexOf("The Main Screen") !== -1 || raw.indexOf("Ana Ekran") !== -1) {
+                            tvScreen = "home";
+                            scheduleSync();
+                        } else if (raw.indexOf("Ayarlar") !== -1 || raw.indexOf("Settings") !== -1) {
+                            tvScreen = "settings";
+                            hideMainOverlaysImmediate();
+                            scheduleSync();
+                        } else if (raw.length > 0) {
+                            // Never flash overlays off if visible DOM is still Ana Ekran (e.g., toolbar focus)
+                            var curHeader = getVisibleHeaderTitle();
+                            if (HOME_TITLES.indexOf(curHeader) !== -1 && getRealSsHomeTiles().length > 0) {
+                                tvScreen = "home";
+                                scheduleSync();
+                            } else {
+                                tvScreen = "sub";
+                                hideMainOverlaysImmediate();
+                                scheduleSync();
+                            }
+                        }
+                    };
 
                     window._dizdarRefreshInfo = function () {
                         cachedInfo = null;
@@ -855,10 +1116,12 @@
                                 setDizdarFocus(topMenuVisible ? "top_menu" : null);
                                 return;
                             }
-                            if (kc === 37 || kc === 27) { // Left / Esc -> return to Oynatma Listem
+                            if (kc === 37 || kc === 27) { // Left / Esc -> return to real SS IPTV tile if present
                                 ev.preventDefault();
                                 ev.stopImmediatePropagation();
-                                setDizdarFocus(null);
+                                if (getRealSsHomeTiles().length > 0) {
+                                    setDizdarFocus(null);
+                                }
                                 return;
                             }
                             if (kc === 13 || kc === 23 || kc === 32) { // OK -> M3U picker
@@ -921,6 +1184,17 @@
                             }
                         }
 
+                        // Deterministic Down from top toolbar when tv.js has 0 real home tiles
+                        if (kc === 40 && mainVisible && dizdarFocus === null && getRealSsHomeTiles().length === 0) {
+                            var ssDownTop = getSsFocusState();
+                            if (!ssDownTop || ssDownTop.zone === "top") {
+                                ev.preventDefault();
+                                ev.stopImmediatePropagation();
+                                setDizdarFocus("tile_local");
+                                return;
+                            }
+                        }
+
                         // Only enter our tiles when SS IPTV's focus is actually on a TILE and cannot move further
                         if (kc === 40 || kc === 39) {
                             var before = getSsFocusState();
@@ -947,7 +1221,7 @@
                                         updateSettingsBarFocusStyles();
                                     }
                                 }
-                            }, 90);
+                            }, 160);
                         }
                     }, true);
 
@@ -971,61 +1245,56 @@
                                         bodyText.indexOf("Help") === -1 &&
                                         info.lang === "TR");
 
-                            var isSettings = ((bodyText.indexOf("Ayarlar") !== -1 && bodyText.indexOf("Bilgi") !== -1 && bodyText.indexOf("Genel") !== -1) ||
-                                              (bodyText.indexOf("Settings") !== -1 && bodyText.indexOf("Information") !== -1 && bodyText.indexOf("General") !== -1)) &&
-                                             bodyText.indexOf("Yardım") === -1 && bodyText.indexOf("Help") === -1;
+                            var headerTitle = getVisibleHeaderTitle();
+                            var hasHomeTitle = HOME_TITLES.indexOf(headerTitle) !== -1;
+                            var realTilesNow = getRealSsHomeTiles();
+                            var isSettings = (headerTitle === "Ayarlar" || headerTitle === "Settings") ||
+                                             (window.__dizdarHooked && tvScreen === "settings" && !hasHomeTitle);
+                            var isMain = false;
 
-                            var hasHomeTitle = bodyText.indexOf("The Main Screen") !== -1 ||
-                                               bodyText.indexOf("Ana Ekran") !== -1 ||
-                                               bodyText.indexOf("Главный экран") !== -1 ||
-                                               bodyText.indexOf("Schermata principale") !== -1 ||
-                                               bodyText.indexOf("Pantalla principal") !== -1 ||
-                                               bodyText.indexOf("Startbildschirm") !== -1 ||
-                                               bodyText.indexOf("Écran principal") !== -1 ||
-                                               bodyText.indexOf("Ekran główny") !== -1 ||
-                                               bodyText.indexOf("Tela principal") !== -1;
-                            var isInsidePlaylist = bodyText.indexOf("Toplam:") !== -1 ||
-                                                   bodyText.indexOf("Total:") !== -1 ||
-                                                   bodyText.indexOf("Всего:") !== -1;
-                            var hasSubScreen = isSettings ||
-                                               isInsidePlaylist ||
-                                               bodyText.indexOf("Son Haberler") !== -1 ||
-                                               bodyText.indexOf("Latest News") !== -1 ||
-                                               bodyText.indexOf("Yardım") !== -1 ||
-                                               bodyText.indexOf("Help") !== -1 ||
-                                               bodyText.indexOf("Provider selection") !== -1 ||
-                                               bodyText.indexOf("Sağlayıcı seçimi") !== -1 ||
-                                               bodyText.indexOf("End user license") !== -1 ||
-                                               bodyText.indexOf("Lisans sözleşmesi") !== -1;
-                            var isMain = hasHomeTitle && !hasSubScreen;
+                            if (window.__dizdarHooked) {
+                                isMain = !tvPreloading && !isSettings && hasHomeTitle &&
+                                         (realTilesNow.length > 0 || (tvScreen === "home" && !!window.__dizdarHomeReady));
+                                if (isMain) {
+                                    tvScreen = "home";
+                                }
+                            } else {
+                                if (!isSettings) {
+                                    isSettings = (((bodyText.indexOf("Ayarlar") !== -1 && bodyText.indexOf("Bilgi") !== -1 && bodyText.indexOf("Genel") !== -1) ||
+                                                   (bodyText.indexOf("Settings") !== -1 && bodyText.indexOf("Information") !== -1 && bodyText.indexOf("General") !== -1)) &&
+                                                  headerTitle !== "Yardım" && headerTitle !== "Help" &&
+                                                  !hasHomeTitle);
+                                }
+                                if (!hasHomeTitle && !headerTitle) {
+                                    hasHomeTitle = bodyText.indexOf("The Main Screen") !== -1 ||
+                                                   bodyText.indexOf("Ana Ekran") !== -1 ||
+                                                   bodyText.indexOf("Главный экран") !== -1 ||
+                                                   bodyText.indexOf("Schermata principale") !== -1 ||
+                                                   bodyText.indexOf("Pantalla principal") !== -1 ||
+                                                   bodyText.indexOf("Startbildschirm") !== -1 ||
+                                                   bodyText.indexOf("Écran principal") !== -1 ||
+                                                   bodyText.indexOf("Ekran główny") !== -1 ||
+                                                   bodyText.indexOf("Tela principal") !== -1;
+                                }
+                                var isInsidePlaylist = bodyText.indexOf("Toplam:") !== -1 ||
+                                                       bodyText.indexOf("Total:") !== -1 ||
+                                                       bodyText.indexOf("Всего:") !== -1;
+                                var hasSubScreen = isSettings ||
+                                                   isInsidePlaylist ||
+                                                   headerTitle === "Son Haberler" ||
+                                                   headerTitle === "Latest News" ||
+                                                   headerTitle === "Yardım" ||
+                                                   headerTitle === "Help" ||
+                                                   headerTitle === "Operatör Seçimi" ||
+                                                   headerTitle === "Provider selection" ||
+                                                   headerTitle === "Sağlayıcı seçimi" ||
+                                                   headerTitle === "Son Kullanıcı Lisans Anlaşması" ||
+                                                   headerTitle === "End user license agreement";
+                                var bootReady = (Date.now() - bootTimeMs > 8000) || (realTilesNow.length > 0);
+                                isMain = hasHomeTitle && !hasSubScreen && bootReady;
+                            }
                             ensureMainOverlays(isMain, isTr, info);
                             ensureSettingsBar(isSettings, isTr);
-                            patchMyPlaylistIcon(isMain);
-
-                            function patchMyPlaylistIcon(show) {
-                                var existing = document.getElementById("dizdar-ssiptv-tile-logo");
-                                if (!show) {
-                                    if (existing) existing.style.display = "none";
-                                    return;
-                                }
-                                if (existing) {
-                                    existing.style.display = "flex";
-                                    return;
-                                }
-                                var box = document.createElement("div");
-                                box.id = "dizdar-ssiptv-tile-logo";
-                                box.style.cssText =
-                                    "position:fixed;left:2.8%;top:14.8%;width:6.0%;height:11.0%;" +
-                                    "background:#6d388e;display:flex;align-items:center;justify-content:center;" +
-                                    "z-index:99985;pointer-events:none;border-radius:0;";
-                                box.innerHTML =
-                                    '<svg viewBox="0 0 64 52" style="width:74%;height:74%;opacity:0.86;">' +
-                                    '<polygon points="8,4 58,4 50,16 0,16" fill="#ece6f2"></polygon>' +
-                                    '<polygon points="10,20 56,20 48,32 2,32" fill="#d3c4e0"></polygon>' +
-                                    '<polygon points="8,36 58,36 50,48 0,48" fill="#b7a1cc"></polygon>' +
-                                    '</svg>';
-                                document.body.appendChild(box);
-                            }
 
                             // 1. Replace outdated 2015 News ONLY on the News (Envelope) screen
                             var isNewsScreen = bodyText.indexOf("Son Haberler") !== -1 || bodyText.indexOf("Latest News") !== -1;
@@ -1105,6 +1374,9 @@
                         patchTimer = setTimeout(applyPatch, 60);
                     });
                     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+                    window.addEventListener("resize", scheduleSync);
+                    // Safety fallback: tv.js can switch screens via style/visibility without DOM text mutations
+                    setInterval(applyPatch, 400);
                 } catch (e) {}
             }
 

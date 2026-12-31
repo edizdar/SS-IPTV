@@ -76,6 +76,18 @@ object AdBlocker {
     private val HOME_TILES_REGEX = Regex(
         """if\("home"==([A-Za-z0-9_$]+)\.data\.type\)\{((?:[^{}]|\{\})*?for\([A-Za-z0-9_$]+=([A-Za-z0-9_$]+)\.length<)"""
     )
+    private val SET_APP_TITLE_REGEX = Regex(
+        """setApplicationTitle:function\(([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\)\{"""
+    )
+    private val GET_SHOW_PRELOADER_REGEX = Regex(
+        """getShowPreloader:function\(([A-Za-z0-9_$]+)\)\{"""
+    )
+    private val ALWAYS_SHOW_MY_PLAYLIST_REGEX = Regex(
+        """([A-Za-z0-9_$]+)\.type==([A-Za-z0-9_$]+)&&0<this\.getContentCount\(\1\.type\)"""
+    )
+    private val KEEP_EMPTY_MY_PLAYLIST_CONTENT_REGEX = Regex(
+        """0<([A-Za-z0-9_$]+)\.length&&\(0<=([A-Za-z0-9_$]+)\?this\._content\[\2\]=\{id:([A-Za-z0-9_$]+)\.id,list:\1,type:([A-Za-z0-9_$]+)\}:this\._content\.push\(\{id:\3\.id,list:\1,type:\4\}\)\)"""
+    )
 
     fun isTvScriptUrl(url: String): Boolean {
         val trimmed = url.trim()
@@ -147,12 +159,39 @@ object AdBlocker {
             """lblInfo.set_text("");"""
         }
 
-        // Remove the default "Open TV" / "TV'yi Aç" public tile from the Home Screen.
+        // Remove the default "Open TV" / "TV'yi Aç" public tile from the Home Screen
+        // and notify the overlay layer immediately when Home tiles are prepared.
         patched = HOME_TILES_REGEX.replace(patched) { match ->
             val eventVar = match.groupValues[1]
             val bodyPrefix = match.groupValues[2]
             val listVar = match.groupValues[3]
-            """if("home"==$eventVar.data.type){$listVar=$listVar.filter(function(x){var s=x&&x.get_source?String(x.get_source()).toLowerCase():"";var tl=x&&x.get_title?String(x.get_title()).toLowerCase():"";return s.indexOf("public")<0&&s!=="content://6"&&s.indexOf("content://6:")<0&&tl!=="open tv"&&tl!=="tv'yi aç";});$bodyPrefix"""
+            """if("home"==$eventVar.data.type){window.__dizdarHooked=!0;window.__dizdarHomeReady=!0;window.__dizdarOnScreen&&window.__dizdarOnScreen("home");$listVar=$listVar.filter(function(x){var s=x&&x.get_source?String(x.get_source()).toLowerCase():"";var tl=x&&x.get_title?String(x.get_title()).toLowerCase():"";return s.indexOf("public")<0&&s!=="content://6"&&s.indexOf("content://6:")<0&&tl!=="open tv"&&tl!=="tv'yi aç";});$bodyPrefix"""
+        }
+
+        // Hook screen title and preloader transitions for zero-delay overlay synchronization.
+        patched = SET_APP_TITLE_REGEX.replace(patched) { match ->
+            val arg1 = match.groupValues[1]
+            val arg2 = match.groupValues[2]
+            match.value + """window.__dizdarHooked=!0;window.__dizdarOnTitle&&window.__dizdarOnTitle($arg1,$arg2);"""
+        }
+        patched = GET_SHOW_PRELOADER_REGEX.replace(patched) { match ->
+            val arg1 = match.groupValues[1]
+            match.value + """window.__dizdarHooked=!0;window.__dizdarOnPreloader&&window.__dizdarOnPreloader(!!$arg1);"""
+        }
+
+        // Keep the official "My Playlist" / "Oynatma Listem" (type 1) tile visible on Home
+        // even on new devices where no channels have been synced from ss-iptv.com yet.
+        patched = KEEP_EMPTY_MY_PLAYLIST_CONTENT_REGEX.replace(patched) { match ->
+            val listVar = match.groupValues[1]
+            val idxVar = match.groupValues[2]
+            val itemVar = match.groupValues[3]
+            val typeVar = match.groupValues[4]
+            """(1==$typeVar||0<$listVar.length)&&(0<=$idxVar?this._content[$idxVar]={id:$itemVar.id,list:$listVar,type:$typeVar}:this._content.push({id:$itemVar.id,list:$listVar,type:$typeVar}))"""
+        }
+        patched = ALWAYS_SHOW_MY_PLAYLIST_REGEX.replace(patched) { match ->
+            val itemVar = match.groupValues[1]
+            val typeVar = match.groupValues[2]
+            """$itemVar.type==$typeVar&&(1==$typeVar||0<this.getContentCount($itemVar.type))"""
         }
 
         return patched

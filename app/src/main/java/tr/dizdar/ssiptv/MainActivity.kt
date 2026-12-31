@@ -12,11 +12,15 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.KeyEvent
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -151,8 +155,10 @@ class MainActivity : AppCompatActivity() {
             textureView = textureView,
             subtitleView = subtitleView,
             videoHolder = videoHolder,
-            onOpenLiveTv = { openLiveTv(startInChannels = false) },
-            onOpenLocalPlaylist = { launchLocalPlaylistPicker() },
+            onOpenLiveTv = { openLiveTv() },
+            onOpenLocalPlaylist = {
+                if (playlistStore.hasPlaylist()) openLocalPlaylist() else launchLocalPlaylistPicker()
+            },
             onOpenAppMenu = { openAppMenu() },
             onOpenUpdateDialog = { UpdateDialog.show(this, lifecycleScope) },
             onOpenEdApps = { EdAppsDialog.show(this, lifecycleScope) },
@@ -210,34 +216,7 @@ class MainActivity : AppCompatActivity() {
         osdBtnPause.setOnClickListener { toggleLocalPause() }
         osdBtnList.setOnClickListener {
             osdHandler.removeCallbacks(hideOsdRunnable)
-            if (nativePlayMode == NativePlayMode.LIVE_TV) {
-                val country = liveTvCountry
-                val channels = liveTvChannels
-                if (country != null && channels.isNotEmpty()) {
-                    localOsd.visibility = View.GONE
-                    LiveTvSideDrawer.show(
-                        context = this,
-                        country = country,
-                        channels = channels,
-                        currentIndex = currentLiveTvIndex,
-                        currentSourceIndex = currentLiveStreamAttempt,
-                        onSelectChannel = { idx, srcIdx ->
-                            playLiveTvChannel(country, channels, idx, streamAttempt = srcIdx)
-                        },
-                        onOpenCountries = {
-                            openLiveTv(startInChannels = false)
-                        },
-                        onDismiss = {
-                            lastDrawerDismissMs = SystemClock.elapsedRealtime()
-                            scheduleOsdAutoHide()
-                        }
-                    )
-                } else {
-                    openLiveTv(startInChannels = true)
-                }
-            } else {
-                openLocalPlaylist()
-            }
+            openActiveSideDrawer()
         }
         osdBtnSource.setOnClickListener {
             if (nativePlayMode != NativePlayMode.LIVE_TV) return@setOnClickListener
@@ -391,7 +370,14 @@ class MainActivity : AppCompatActivity() {
             loadWithOverviewMode = true
             cacheMode = WebSettings.LOAD_DEFAULT
         }
-        webView.webChromeClient = WebChromeClient()
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                if (consoleMessage != null && consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    Log.e("SSIPTV_WEB", "${consoleMessage.message()} (${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})")
+                }
+                return super.onConsoleMessage(consoleMessage)
+            }
+        }
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
                 view: WebView,
@@ -403,6 +389,17 @@ class MainActivity : AppCompatActivity() {
                     AdBlocker.isBlockedAdUrl(url) -> AdBlocker.emptyBlockedResponse()
                     else -> null
                 }
+            }
+
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError
+            ) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && request.isForMainFrame) {
+                    Log.e("SSIPTV_WEB", "Main frame error: ${error.errorCode} ${error.description} (${request.url})")
+                }
+                super.onReceivedError(view, request, error)
             }
         }
         webView.addJavascriptInterface(WebInterface(applicationContext), "_ssiptv_androidTV")
@@ -465,6 +462,51 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun openActiveSideDrawer() {
+        if (nativePlayMode == NativePlayMode.LIVE_TV) {
+            val country = liveTvCountry
+            val channels = liveTvChannels
+            if (country != null && channels.isNotEmpty()) {
+                localOsd.visibility = View.GONE
+                LiveTvSideDrawer.show(
+                    context = this,
+                    country = country,
+                    channels = channels,
+                    currentIndex = currentLiveTvIndex,
+                    currentSourceIndex = currentLiveStreamAttempt,
+                    onSelectChannel = { idx, srcIdx ->
+                        playLiveTvChannel(country, channels, idx, streamAttempt = srcIdx)
+                    },
+                    onOpenCountries = {
+                        openLiveTv(startInChannels = false)
+                    },
+                    onDismiss = {
+                        lastDrawerDismissMs = SystemClock.elapsedRealtime()
+                        scheduleOsdAutoHide()
+                    }
+                )
+            } else {
+                openLiveTv(startInChannels = true)
+            }
+        } else if (localChannels.isNotEmpty()) {
+            localOsd.visibility = View.GONE
+            LiveTvSideDrawer.showLocal(
+                context = this,
+                playlistName = playlistStore.getPlaylistName(),
+                channels = localChannels,
+                currentIndex = currentLocalIndex,
+                onSelectChannel = { idx -> playLocalChannel(localChannels, idx) },
+                onOpenFullGrid = { openLocalPlaylist() },
+                onDismiss = {
+                    lastDrawerDismissMs = SystemClock.elapsedRealtime()
+                    scheduleOsdAutoHide()
+                }
+            )
+        } else {
+            openLocalPlaylist()
+        }
+    }
+
     private fun openLocalPlaylist() {
         LocalPlaylistDialog.show(
             context = this,
@@ -489,7 +531,7 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun openLiveTv(startInChannels: Boolean = false) {
+    private fun openLiveTv(startInChannels: Boolean = FamelackRepository.hasSavedCountryCode(this)) {
         val initialCode = liveTvCountry?.code ?: FamelackRepository.getLastCountryCode(this)
         LiveTvDialog.show(
             context = this,
@@ -508,7 +550,8 @@ class MainActivity : AppCompatActivity() {
         country: LiveTvCountry,
         channels: List<LiveTvChannel>,
         index: Int,
-        streamAttempt: Int = 0
+        streamAttempt: Int = 0,
+        focusList: Boolean = true
     ) {
         if (channels.isEmpty()) return
         val safeIdx = index.coerceIn(0, channels.lastIndex)
@@ -535,10 +578,10 @@ class MainActivity : AppCompatActivity() {
         osdChannelGroup.text = "${country.code} • ${country.name}$sourceSuffix"
         setOsdDotColor(Color.parseColor("#D99B43"))
         osdPlayerState.text = if (AppLanguage.current(this) == AppLanguage.TR) "Bağlanıyor..." else "Connecting..."
-        showLocalOsd(focusNext = true)
+        showLocalOsd(focusNext = focusList)
     }
 
-    private fun playLocalChannel(channels: List<M3uChannel>, index: Int) {
+    private fun playLocalChannel(channels: List<M3uChannel>, index: Int, focusList: Boolean = true) {
         if (channels.isEmpty()) return
         val safeIdx = index.coerceIn(0, channels.lastIndex)
         val channel = channels[safeIdx]
@@ -559,7 +602,7 @@ class MainActivity : AppCompatActivity() {
         osdChannelGroup.text = channel.group.ifBlank { playlistStore.getPlaylistName() }
         setOsdDotColor(Color.parseColor("#D99B43"))
         osdPlayerState.text = if (AppLanguage.current(this) == AppLanguage.TR) "Bağlanıyor..." else "Connecting..."
-        showLocalOsd(focusNext = true)
+        showLocalOsd(focusNext = focusList)
     }
 
     private fun switchLocalChannel(delta: Int) {
@@ -568,13 +611,13 @@ class MainActivity : AppCompatActivity() {
             if (liveTvChannels.isEmpty()) return
             val size = liveTvChannels.size
             val nextIdx = ((currentLiveTvIndex + delta) % size + size) % size
-            playLiveTvChannel(country, liveTvChannels, nextIdx, streamAttempt = 0)
+            playLiveTvChannel(country, liveTvChannels, nextIdx, streamAttempt = 0, focusList = false)
             return
         }
         if (localChannels.isEmpty()) return
         val size = localChannels.size
         val nextIdx = ((currentLocalIndex + delta) % size + size) % size
-        playLocalChannel(localChannels, nextIdx)
+        playLocalChannel(localChannels, nextIdx, focusList = false)
     }
 
     private fun toggleLocalPause() {
@@ -665,6 +708,13 @@ class MainActivity : AppCompatActivity() {
                     toggleLocalPause()
                     return true
                 }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (localOsd.visibility != View.VISIBLE) {
+                        osdHandler.removeCallbacks(hideOsdRunnable)
+                        openActiveSideDrawer()
+                        return true
+                    }
+                }
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (localOsd.visibility != View.VISIBLE) {
                         showLocalOsd(focusNext = true)
@@ -736,6 +786,7 @@ class MainActivity : AppCompatActivity() {
         httpServer?.stop()
         httpServer = null
         bridge.destroy()
+        (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
         super.onDestroy()
     }

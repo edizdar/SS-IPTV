@@ -6,5 +6,11 @@ app/build/
 *.iml
 *.jks
 *.keystore
+*.pem
+*.key
+.env*
+logs/
+data/
+PROJE_HAFIZASI.md
 .DS_Store
 Thumbs.db

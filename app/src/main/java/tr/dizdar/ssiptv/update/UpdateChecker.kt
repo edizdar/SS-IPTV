@@ -2,7 +2,12 @@ package tr.dizdar.ssiptv.update
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
 import androidx.core.content.FileProvider
+import tr.dizdar.ssiptv.ui.AppLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -331,7 +336,11 @@ object UpdateChecker {
                 return@withContext Result.failure(IllegalStateException("HTTP ${conn.responseCode}"))
             }
 
-            val totalBytes = conn.contentLengthLong
+            val totalBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                conn.contentLengthLong
+            } else {
+                conn.contentLength.toLong()
+            }
             var downloaded = 0L
             var lastPercent = -1
 
@@ -360,6 +369,29 @@ object UpdateChecker {
             if (!tmpFile.renameTo(outFile)) {
                 tmpFile.copyTo(outFile, overwrite = true)
                 tmpFile.delete()
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !context.packageManager.canRequestPackageInstalls()
+            ) {
+                val settingsIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                withContext(Dispatchers.Main) {
+                    val isTr = AppLanguage.current(context) == AppLanguage.TR
+                    Toast.makeText(
+                        context,
+                        if (isTr) {
+                            "Kurulum için 'Bilinmeyen uygulamaları yükle' iznini açın."
+                        } else {
+                            "Enable 'Install unknown apps' permission to install."
+                        },
+                        Toast.LENGTH_LONG
+                    ).show()
+                    runCatching { context.startActivity(settingsIntent) }
+                }
+                return@withContext Result.success(Unit)
             }
 
             val apkUri = FileProvider.getUriForFile(

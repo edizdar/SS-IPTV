@@ -13,6 +13,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.core.widget.TextViewCompat
 import tr.dizdar.ssiptv.R
 
 /**
@@ -461,7 +462,7 @@ object TvUiTheme {
                 setTextColor(TEXT_PRIMARY)
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
-                lineHeight = dp(context, 18)
+                TextViewCompat.setLineHeight(this, dp(context, 18))
             }
             val subView = TextView(context).apply {
                 textSize = 11.5f

@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import tr.dizdar.ssiptv.R
 import tr.dizdar.ssiptv.livetv.LiveTvChannel
 import tr.dizdar.ssiptv.livetv.LiveTvCountry
+import tr.dizdar.ssiptv.playlist.M3uChannel
 
 /**
  * Compact translucent left side-drawer channel list shown over live playback.
@@ -199,6 +200,190 @@ object LiveTvSideDrawer {
                 "OK: Aç / Kaynak  •  Uzun OK: Seç  •  Geri: Gizle"
             } else {
                 "OK: Play / Src  •  Hold: Pick  •  Back: Hide"
+            }
+            textSize = 10.5f
+            setTextColor(TvUiTheme.TEXT_MUTED)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(TvUiTheme.dp(context, 4), TvUiTheme.dp(context, 6), 0, 0)
+        })
+
+        dialogRef = Dialog(context, R.style.Theme_SSIPTV_Dialog).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            setContentView(root)
+            setCanceledOnTouchOutside(true)
+            setOnKeyListener { _, keyCode, event ->
+                if (keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (event.action == KeyEvent.ACTION_UP) {
+                        dismiss()
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            window?.let { win ->
+                win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                win.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
+                win.setBackgroundDrawableResource(android.R.color.transparent)
+                win.decorView.setPadding(0, 0, 0, 0)
+                val dm = context.resources.displayMetrics
+                val drawerWidth = (dm.widthPixels * 0.34f).toInt()
+                    .coerceIn(TvUiTheme.dp(context, 280), TvUiTheme.dp(context, 400))
+                val lp = win.attributes
+                lp.gravity = Gravity.START or Gravity.TOP
+                lp.width = drawerWidth
+                lp.height = WindowManager.LayoutParams.MATCH_PARENT
+                lp.x = 0
+                lp.y = 0
+                win.attributes = lp
+            }
+        }
+        activeDialog = dialogRef
+        dialogRef.setOnDismissListener {
+            if (activeDialog === dialogRef) activeDialog = null
+            onDismiss()
+        }
+        dialogRef.show()
+
+        val safeIdx = currentIndex.coerceIn(0, (channels.size - 1).coerceAtLeast(0))
+        listView.post {
+            listView.setSelection(safeIdx)
+            listView.setItemChecked(safeIdx, true)
+            listView.requestFocus()
+        }
+    }
+
+    fun showLocal(
+        context: Context,
+        playlistName: String,
+        channels: List<M3uChannel>,
+        currentIndex: Int,
+        onSelectChannel: (Int) -> Unit,
+        onOpenFullGrid: () -> Unit,
+        onDismiss: () -> Unit = {}
+    ) {
+        dismissIfShowing()
+        val isTr = AppLanguage.current(context) == AppLanguage.TR
+        val padH = TvUiTheme.dp(context, 10)
+        val padV = TvUiTheme.dp(context, 12)
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.side_drawer_bg)
+            setPadding(padH, padV, padH, padV)
+        }
+
+        val headerRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(TvUiTheme.dp(context, 4), 0, 0, TvUiTheme.dp(context, 8))
+        }
+
+        val titleCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        titleCol.addView(TextView(context).apply {
+            text = playlistName
+            textSize = 15.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(TvUiTheme.TEXT_PRIMARY)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        titleCol.addView(TextView(context).apply {
+            text = if (isTr) "${channels.size} kanal" else "${channels.size} ch"
+            textSize = 11f
+            setTextColor(TvUiTheme.TEXT_SECONDARY)
+            maxLines = 1
+        })
+
+        var dialogRef: Dialog? = null
+
+        val gridBtn = TvUiTheme.createActionButton(
+            context,
+            if (isTr) "Izgara" else "Grid",
+            selected = false,
+            compact = true
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                TvUiTheme.dp(context, 32)
+            ).apply { marginStart = TvUiTheme.dp(context, 8) }
+            setOnClickListener {
+                dialogRef?.dismiss()
+                onOpenFullGrid()
+            }
+        }
+
+        headerRow.addView(titleCol)
+        headerRow.addView(gridBtn)
+        root.addView(headerRow)
+
+        root.addView(View(context).apply {
+            setBackgroundColor(Color.parseColor("#26FFFFFF"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                TvUiTheme.dp(context, 1)
+            ).apply { bottomMargin = TvUiTheme.dp(context, 6) }
+        })
+
+        val listView = ListView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+            divider = null
+            dividerHeight = TvUiTheme.dp(context, 1)
+            isFocusable = true
+            choiceMode = ListView.CHOICE_MODE_SINGLE
+            isDrawSelectorOnTop = false
+            selector = ContextCompat.getDrawable(context, R.drawable.list_item_selector)
+            cacheColorHint = Color.TRANSPARENT
+            isVerticalScrollBarEnabled = false
+        }
+
+        listView.adapter = object : BaseAdapter() {
+            override fun getCount(): Int = channels.size
+            override fun getItem(position: Int): M3uChannel = channels[position]
+            override fun getItemId(position: Int): Long = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val ch = channels[position]
+                return bindCompactRow(
+                    context = context,
+                    convertView = convertView,
+                    number = "${position + 1}",
+                    title = ch.name,
+                    badge = ch.group.ifBlank { null },
+                    isActive = position == currentIndex
+                )
+            }
+        }
+
+        listView.setOnItemClickListener { _, _, position, _ ->
+            if (position !in channels.indices) return@setOnItemClickListener
+            dialogRef?.dismiss()
+            onSelectChannel(position)
+        }
+
+        listView.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                dialogRef?.dismiss()
+                true
+            } else {
+                false
+            }
+        }
+
+        root.addView(listView)
+
+        root.addView(TextView(context).apply {
+            text = if (isTr) {
+                "OK: Aç  •  Sağ / Geri: Gizle"
+            } else {
+                "OK: Play  •  Right / Back: Hide"
             }
             textSize = 10.5f
             setTextColor(TvUiTheme.TEXT_MUTED)

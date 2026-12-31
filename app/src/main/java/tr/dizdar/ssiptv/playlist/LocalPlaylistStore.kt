@@ -39,19 +39,28 @@ class LocalPlaylistStore(private val context: Context) {
     }
 
     fun saveFromUrl(urlString: String): Int {
-        val conn = (java.net.URL(urlString).openConnection() as java.net.HttpURLConnection).apply {
-            connectTimeout = 10_000
-            readTimeout = 15_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "VLC/3.0.20 LibVLC/3.0.20")
+        val trimmed = urlString.trim()
+        if (!trimmed.startsWith("http://", ignoreCase = true) &&
+            !trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            return 0
         }
+        var conn: java.net.HttpURLConnection? = null
         return try {
+            conn = (java.net.URL(trimmed).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 15_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "VLC/3.0.20 LibVLC/3.0.20")
+            }
             if (conn.responseCode !in 200..299) return 0
             val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val name = urlString.substringAfterLast('/').substringBefore('?').ifBlank { "remote.m3u" }
+            val name = trimmed.substringAfterLast('/').substringBefore('?').ifBlank { "remote.m3u" }
             saveText(text, name)
+        } catch (_: Throwable) {
+            0
         } finally {
-            conn.disconnect()
+            conn?.disconnect()
         }
     }
 
